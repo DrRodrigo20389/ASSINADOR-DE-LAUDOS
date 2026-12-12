@@ -164,7 +164,7 @@
       <h2>1. Documento Sem Assinatura (PDF)</h2>
       <div class="dropzone" id="dropzone" onclick="document.getElementById('pdfInput').click()">
         <p><strong>Clique ou arraste o PDF aqui</strong></p>
-        <small>Detecta automaticamente Clínica (Logo/Cabeçalho) e Natureza</small>
+        <small>Reconhecimento visual dos logotipos CEMIR, Canarana, DILAB e ProMed</small>
         <input type="file" id="pdfInput" accept="application/pdf" style="display:none" onchange="handlePdfUpload(event)" />
       </div>
       <div id="fileInfo" class="hint">Nenhum PDF carregado.</div>
@@ -193,11 +193,11 @@
             <label>Clínica / Local (Auto-Detectado)</label>
             <select id="clinicSelect" onchange="onManualClinicChange()">
               <option value="CEMIR">CEMIR (Irecê)</option>
+              <option value="CEMIR Canarana">CEMIR Canarana (Centro Méd. Laboratorial)</option>
+              <option value="DILAB Barra do Mendes">DILAB (Barra do Mendes)</option>
+              <option value="Promed Saude">ProMed Saúde</option>
               <option value="CEMIR Lapao">CEMIR Lapão</option>
               <option value="CEMIR America Dourada">CEMIR América Dourada</option>
-              <option value="CEMIR Canarana">CEMIR Canarana</option>
-              <option value="DILAB Barra do Mendes">DILAB Barra do Mendes</option>
-              <option value="Promed Saude">Promed Saúde</option>
               <option value="Servicos Medicos Santa Clara SC">SERVIÇOS MÉDICOS SANTA CLARA LTDA SC</option>
               <option value="Consultorio Particular">Consultório / Particular</option>
             </select>
@@ -350,7 +350,7 @@
     <div class="card log-card">
       <h2>Registro & Status da Operação</h2>
       <div class="log-box" id="logBox">
-        <div class="log-entry">Estação Médica pronta. Detecção automática de Clínica e Natureza ativas.</div>
+        <div class="log-entry">Estação Médica pronta. Reconhecimento óptico dos logotipos CEMIR, Canarana, DILAB e ProMed ativo.</div>
       </div>
     </div>
   </div>
@@ -394,11 +394,11 @@
 
   const DEFAULT_PRESETS = {
     "CEMIR": { x: 145, y: 48, scale: 110 },
-    "CEMIR Lapao": { x: 145, y: 48, scale: 110 },
-    "CEMIR America Dourada": { x: 145, y: 48, scale: 110 },
     "CEMIR Canarana": { x: 145, y: 48, scale: 110 },
     "DILAB Barra do Mendes": { x: 145, y: 55, scale: 110 },
     "Promed Saude": { x: 145, y: 52, scale: 110 },
+    "CEMIR Lapao": { x: 145, y: 48, scale: 110 },
+    "CEMIR America Dourada": { x: 145, y: 48, scale: 110 },
     "Servicos Medicos Santa Clara SC": { x: 145, y: 55, scale: 110 },
     "Consultorio Particular": { x: 145, y: 65, scale: 110 }
   };
@@ -442,15 +442,12 @@
     const savedBorder = localStorage.getItem('borderStyle');
     if (savedBorder) document.getElementById('borderStyle').value = savedBorder;
 
-    // Restaura assinatura visual salva na máquina
     if (signatureImageDataUrl) {
       renderOverlaySigPreview();
       document.getElementById('sigSavedHint').innerHTML = `<span style="color:#10b981;">Assinatura + carimbo carregados da memória deste PC.</span>`;
     }
 
-    // Verifica se há chave privada criptografada memorizada neste navegador
     checkMemorizedKey();
-
     applyClinicPreset();
     setupDragAndDrop();
     setupStampDrag();
@@ -501,7 +498,7 @@
   }
 
   function forgetSavedKey() {
-    if (confirm('Deseja remover a chave privada memorizada deste computador? (Você precisará do arquivo .key na próxima vez).')) {
+    if (confirm('Deseja remover a chave privada memorizada deste computador?')) {
       localStorage.removeItem('memorizedKeyBundle');
       privateCryptoKey = null;
       updateKeyStatus(false);
@@ -666,10 +663,10 @@
     extractedText = fullText.replace(/\s+/g, ' ').trim();
 
     await renderLastPageFitToScreen();
-    // Calcula impressão digital visual do logotipo no cabeçalho da página 1
-    currentHeaderFingerprint = await computeHeaderLogoFingerprint();
+    const logoAnalysis = await analyzeHeaderAndFooterLogos();
+    currentHeaderFingerprint = logoAnalysis.fingerprint;
 
-    autoFillFromText(extractedText, currentHeaderFingerprint);
+    autoFillFromText(extractedText, logoAnalysis);
 
     document.getElementById('pageCounterBadge').textContent = `Páginas: ${pdfTotalPages} (Exibindo Pág. ${pdfTotalPages})`;
     document.getElementById('fileInfo').textContent = `Arquivo: ${file.name} (${pdfTotalPages} pág.)`;
@@ -677,50 +674,100 @@
     syncOverlayFromInputs();
   }
 
-  // Extrai assinatura visual (pixels do logotipo) do topo da página 1
-  async function computeHeaderLogoFingerprint() {
+  // --- ANÁLISE ÓPTICA ESPECTRAL DOS 4 LOGOTIPOS PRINCIPAIS (ProMed, CEMIR Irecê, CEMIR Canarana, DILAB) ---
+  async function analyzeHeaderAndFooterLogos() {
     try {
       const page1 = await loadedPdfDoc.getPage(1);
-      const vp = page1.getViewport({ scale: 0.4 });
+      const vp = page1.getViewport({ scale: 0.5 });
       const offCanvas = document.createElement('canvas');
       offCanvas.width = vp.width;
       offCanvas.height = vp.height;
       const ctx = offCanvas.getContext('2d');
       await page1.render({ canvasContext: ctx, viewport: vp }).promise;
 
-      // Analisa os 20% superiores da página (região do logotipo/timbrado)
-      const hCrop = Math.max(12, Math.floor(vp.height * 0.20));
-      const imgData = ctx.getImageData(0, 0, vp.width, hCrop).data;
+      const w = Math.floor(vp.width);
+      const h = Math.floor(vp.height);
+      const topH = Math.max(20, Math.floor(h * 0.22));
+      const topData = ctx.getImageData(0, 0, w, topH).data;
 
-      // Quantiza em grade 16x6 de cores médias para identificar o logotipo mesmo sem texto
+      // Contadores de assinatura cromática e espacial dos 4 logotipos
+      let tealPixels = 0;         // Verde-água característico da ProMed Saúde (#008B74)
+      let slateBluePixels = 0;    // Azul-ardósia acinzentado da ProMed (#7D94A1)
+      let redLeftPixels = 0;      // Esfera vermelha (CEMIR) ou gota vermelha (DILAB) no terço esquerdo
+      let redCenterTopPixels = 0; // Ícone coração/C vermelho centralizado no topo (CEMIR Canarana)
+      let blackThickLeft = 0;     // Letras pretas muito espessas do DILAB
+
+      for (let y = 0; y < topH; y++) {
+        for (let x = 0; x < w; x++) {
+          const idx = (y * w + x) * 4;
+          const r = topData[idx], g = topData[idx + 1], b = topData[idx + 2];
+
+          // Ignora fundo branco
+          if (r > 235 && g > 235 && b > 235) continue;
+
+          // 1. Verde-água ProMed Saúde (g alto, b médio-alto, r baixo)
+          if (g > 105 && b > 85 && r < 45 && (g - r) > 65) {
+            tealPixels++;
+          }
+          // 2. Azul-ardósia ProMed (b > r + 12, luminância média)
+          else if (b > r + 14 && g > r + 6 && r > 90 && r < 185) {
+            slateBluePixels++;
+          }
+          // 3. Vermelho vivo (CEMIR Irecê, CEMIR Canarana ou DILAB)
+          else if (r > 165 && g < 75 && b < 75) {
+            if (x < w * 0.42) redLeftPixels++;
+            if (x >= w * 0.36 && x <= w * 0.64 && y < topH * 0.58) redCenterTopPixels++;
+          }
+          // 4. Preto muito denso (Tipografia DILAB vs cinza escuro #3C3C3B do CEMIR)
+          else if (r < 22 && g < 22 && b < 22 && x >= w * 0.22 && x <= w * 0.85) {
+            blackThickLeft++;
+          }
+        }
+      }
+
+      // Gera também grade espacial para aprendizado contínuo
       const cols = 16, rows = 6;
-      const cellW = Math.floor(vp.width / cols);
-      const cellH = Math.floor(hCrop / rows);
+      const cellW = Math.floor(w / cols), cellH = Math.floor(topH / rows);
       let sig = [];
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           let sumR = 0, sumG = 0, sumB = 0, count = 0;
           for (let y = r * cellH; y < (r + 1) * cellH; y += 2) {
             for (let x = c * cellW; x < (c + 1) * cellW; x += 2) {
-              const idx = (y * vp.width + x) * 4;
-              sumR += imgData[idx];
-              sumG += imgData[idx + 1];
-              sumB += imgData[idx + 2];
+              const idx = (y * w + x) * 4;
+              sumR += topData[idx]; sumG += topData[idx + 1]; sumB += topData[idx + 2];
               count++;
             }
           }
-          if (count > 0) {
-            sig.push(Math.round(sumR / count / 16), Math.round(sumG / count / 16), Math.round(sumB / count / 16));
-          }
+          if (count > 0) sig.push(Math.round(sumR / count / 16), Math.round(sumG / count / 16), Math.round(sumB / count / 16));
         }
       }
-      return sig.join(',');
+
+      // Classificação óptica dos 4 logotipos principais
+      let visualClinic = null;
+      let visualReason = '';
+
+      if (tealPixels > 35 && (tealPixels + slateBluePixels) > 70) {
+        visualClinic = "Promed Saude";
+        visualReason = "Logotipo ProMed Saúde (Verde/Ardósia)";
+      } else if (redCenterTopPixels > 30 && redLeftPixels < redCenterTopPixels * 1.3) {
+        visualClinic = "CEMIR Canarana";
+        visualReason = "Logotipo Centro Médico Canarana (Centralizado)";
+      } else if (redLeftPixels > 45 && blackThickLeft > 190) {
+        visualClinic = "DILAB Barra do Mendes";
+        visualReason = "Logotipo DILAB (Gota Vermelha + Tipografia Preta)";
+      } else if (redLeftPixels > 45) {
+        visualClinic = "CEMIR";
+        visualReason = "Logotipo CEMIR (Esfera Vermelha + Arco C)";
+      }
+
+      return { visualClinic, visualReason, fingerprint: sig.join(',') };
     } catch (e) {
-      return null;
+      return { visualClinic: null, visualReason: '', fingerprint: null };
     }
   }
 
-  function matchLogoFingerprint(fp) {
+  function matchCustomLogoFingerprint(fp) {
     if (!fp) return null;
     const savedMap = JSON.parse(localStorage.getItem('clinicLogoFingerprints') || '{}');
     const arrA = fp.split(',').map(Number);
@@ -733,7 +780,7 @@
       let diff = 0;
       for (let i = 0; i < arrA.length; i++) diff += Math.abs(arrA[i] - arrB[i]);
       const avgDiff = diff / arrA.length;
-      if (avgDiff < 1.2 && avgDiff < bestDiff) {
+      if (avgDiff < 1.15 && avgDiff < bestDiff) {
         bestDiff = avgDiff;
         bestClinic = clinic;
       }
@@ -741,32 +788,41 @@
     return bestClinic;
   }
 
-  function detectClinicFromTextAndLogo(text, logoFp) {
+  function detectClinic(text, logoAnalysis) {
     const clean = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
 
-    // 1. Detecção por texto do timbrado/rodapé
-    if (/SANTA\s+CLARA|SANTANA\s+CALA/i.test(clean)) return { clinic: "Servicos Medicos Santa Clara SC", method: "Timbrado/Texto" };
-    if (/PROMED/i.test(clean)) return { clinic: "Promed Saude", method: "Timbrado/Rodapé" };
-    if (/DILAB|BARRA\s+DO\s+MENDES/i.test(clean)) return { clinic: "DILAB Barra do Mendes", method: "Timbrado/Texto" };
-    if (/LAPAO/i.test(clean)) return { clinic: "CEMIR Lapao", method: "Timbrado/Texto" };
-    if (/AMERICA\s+DOURADA/i.test(clean)) return { clinic: "CEMIR America Dourada", method: "Timbrado/Texto" };
-    if (/CANARANA/i.test(clean)) return { clinic: "CEMIR Canarana", method: "Timbrado/Texto" };
+    // 1. Pistas textuais inequívocas de unidade/cidade
+    if (/SANTA\s+CLARA/i.test(clean)) return { clinic: "Servicos Medicos Santa Clara SC", method: "Timbrado Santa Clara" };
+    if (/PROMED/i.test(clean)) return { clinic: "Promed Saude", method: "Timbrado ProMed Saúde" };
+    if (/DILAB|BARRA\s+DO\s+MENDES/i.test(clean)) return { clinic: "DILAB Barra do Mendes", method: "Timbrado DILAB" };
+    if (/CANARANA|IGOR\s+LESSA/i.test(clean)) return { clinic: "CEMIR Canarana", method: "Timbrado CEMIR Canarana" };
+    if (/LAPAO/i.test(clean)) return { clinic: "CEMIR Lapao", method: "Timbrado CEMIR Lapão" };
+    if (/AMERICA\s+DOURADA/i.test(clean)) return { clinic: "CEMIR America Dourada", method: "Timbrado América Dourada" };
+
+    // 2. Reconhecimento óptico embutido dos 4 logotipos principais (quando o cabeçalho é imagem pura)
+    if (logoAnalysis && logoAnalysis.visualClinic) {
+      return { clinic: logoAnalysis.visualClinic, method: logoAnalysis.visualReason };
+    }
+
+    // 3. Texto genérico CEMIR / Ortolab
     if (/CEMIR|ORTOLAB|CARAIBAS\s+312/i.test(clean)) return { clinic: "CEMIR", method: "Timbrado CEMIR" };
 
-    // 2. Detecção visual pelos pixels do logotipo no cabeçalho
-    const visualMatch = matchLogoFingerprint(logoFp);
-    if (visualMatch) return { clinic: visualMatch, method: "Logotipo Visual" };
+    // 4. Outros logotipos memorizados pelo usuário nesta máquina
+    if (logoAnalysis && logoAnalysis.fingerprint) {
+      const customMatch = matchCustomLogoFingerprint(logoAnalysis.fingerprint);
+      if (customMatch) return { clinic: customMatch, method: "Logotipo Memorizado" };
+    }
 
     return null;
   }
 
   function onManualCategoryChange() {
-    updateBannerDisplay(document.getElementById('docCategory').value, document.getElementById('clinicSelect').options[document.getElementById('clinicSelect').selectedIndex].text, 'Ajuste manual');
+    const clinicSel = document.getElementById('clinicSelect');
+    updateBannerDisplay(document.getElementById('docCategory').value, clinicSel.options[clinicSel.selectedIndex].text, 'Ajuste manual');
   }
 
   function onManualClinicChange() {
     applyClinicPreset();
-    // Associa automaticamente o logotipo visual atual a esta clínica escolhida!
     if (currentHeaderFingerprint) {
       const clinic = document.getElementById('clinicSelect').value;
       const savedMap = JSON.parse(localStorage.getItem('clinicLogoFingerprints') || '{}');
@@ -786,11 +842,11 @@
     banner.innerHTML = `<strong>Definido: ${docCat}</strong>Clínica: <b>${clinicLabel}</b> (${sourceInfo})`;
   }
 
-  function autoFillFromText(text, logoFp) {
+  function autoFillFromText(text, logoAnalysis) {
     const clean = text.replace(/\s+/g, ' ').trim();
 
-    // 1. Detecta Clínica (Texto ou Logotipo Visual)
-    const clinicDetected = detectClinicFromTextAndLogo(clean, logoFp);
+    // 1. Detecta Clínica (Texto ou Logotipo Óptico)
+    const clinicDetected = detectClinic(clean, logoAnalysis);
     if (clinicDetected) {
       document.getElementById('clinicSelect').value = clinicDetected.clinic;
       applyClinicPreset();
@@ -864,10 +920,10 @@
 
     const clinicSelectEl = document.getElementById('clinicSelect');
     const clinicLabel = clinicSelectEl.options[clinicSelectEl.selectedIndex].text;
-    const sourceInfo = clinicDetected ? `Clínica via ${clinicDetected.method}` : 'Clínica padrão (ajuste se necessário)';
+    const sourceInfo = clinicDetected ? clinicDetected.method : 'Clínica padrão';
     updateBannerDisplay(detectedCategory, clinicLabel, sourceInfo);
 
-    // 3. Extração do Nome Completo do Paciente (corrigido para não cortar sobrenomes como "NASCIMENTO")
+    // 3. Extração do Nome Completo do Paciente
     const pacMatch = clean.match(
       /(?:Paciente|Atesto\s+para\s+os\s+devidos\s+fins\s+que(?:\s+o\(a\)\s+Sr\.\(a\))?|Declaro\s+para\s+os\s+devidos\s+fins\s+que(?:\s+o\(a\)\s+Sr\.\(a\))?|Encaminho\s+o\(a\)\s+paciente|Sr\.\(a\)|Nome)\s*:?\s*([A-ZÀ-Úa-zà-ú\s]{4,60}?)(?=\s+(?:Idade\b|Data\s+d[eo]\b|Sexo\b|Conv[êe]nio\b|M[ée]dico\b|Solicitante\b|DN\s*:|Data\s+de\s+Nascimento|portador|CPF\b|RG\b|compareceu|esteve|Uso\b|Endere[çc]o\b))/i
     );
@@ -882,7 +938,7 @@
       document.getElementById('examDate').value = `${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1]}`;
     }
 
-    // 5. Extração da Descrição Curta (enxuta para não estourar tamanho de caminho no Windows)
+    // 5. Extração da Descrição Curta
     if (detectedCategory === "Laudo de Ultrassonografia") {
       const exMatch = clean.match(/ULTRASSONOGRAFIA\s+(?:DO\s+|DA\s+|DE\s+)?([A-ZÀ-Ú0-9\s\-]{3,32}?)(?=\s+(?:T[ée]cnica|Relat[óo]rio|Descri[çc][ãa]o|F[íi]gado|[ÚU]tero|Tireoide|Rins|Bexiga|Data|M[ée]dico))/i);
       document.getElementById('examType').value = exMatch ? `USG ${exMatch[1].trim()}` : "USG";
@@ -893,7 +949,7 @@
       document.getElementById('examType').value = sanitizeFilenamePart(detectedCategory).slice(0, 24);
     }
 
-    log(`Auto-detecção: <b>${detectedCategory}</b> • <b>${clinicLabel}</b>.`);
+    log(`Detectado: <b>${detectedCategory}</b> • <b>${clinicLabel}</b> (${sourceInfo}).`);
   }
 
   async function renderLastPageFitToScreen() {
@@ -1211,7 +1267,6 @@
 
     const signedPdfBytes = await pdfDoc.save();
 
-    // Limita tamanho de cada parte para evitar bloqueio de MAX_PATH no Windows/USB
     const safeName = sanitizeFilenamePart(fullName).slice(0, 42);
     const safeClinic = sanitizeFilenamePart(clinic).slice(0, 32);
     const safeExam = sanitizeFilenamePart(examType).slice(0, 28);
@@ -1221,7 +1276,6 @@
 
     if (dirHandle) {
       try {
-        // Verifica permissão de escrita antes de gravar
         const perm = await dirHandle.queryPermission({ mode: 'readwrite' });
         if (perm !== 'granted') {
           const req = await dirHandle.requestPermission({ mode: 'readwrite' });
