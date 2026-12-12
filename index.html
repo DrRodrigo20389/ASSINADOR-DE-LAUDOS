@@ -57,10 +57,10 @@
       color: #38bdf8; display: flex; justify-content: space-between; align-items: center;
     }
 
-    label { display: block; font-size: 0.72rem; color: var(--muted); margin-bottom: 2px; margin-top: 5px; }
+    label { display: block; font-size: 0.71rem; color: var(--muted); margin-bottom: 2px; margin-top: 4px; }
     input[type="text"], input[type="date"], input[type="password"], input[type="number"], input[type="file"], select {
       width: 100%; padding: 5px 8px; border-radius: 5px; border: 1px solid var(--border);
-      background: #0b1120; color: var(--text); font-size: 0.8rem;
+      background: #0b1120; color: var(--text); font-size: 0.79rem;
     }
     input[type="file"] { padding: 4px 6px; font-size: 0.74rem; }
     input:focus, select:focus { outline: none; border-color: var(--primary); }
@@ -84,19 +84,19 @@
     .btn-sm { padding: 4px 8px; font-size: 0.71rem; }
 
     .dropzone {
-      border: 2px dashed var(--border); border-radius: 7px; padding: 9px; text-align: center;
+      border: 2px dashed var(--border); border-radius: 7px; padding: 8px; text-align: center;
       background: rgba(11,17,32,0.55); cursor: pointer; transition: 0.2s;
     }
     .dropzone:hover, .dropzone.drag { border-color: var(--primary); background: rgba(2,132,199,0.1); }
-    .dropzone p { margin: 0; font-size: 0.8rem; }
-    .dropzone small { color: var(--muted); font-size: 0.69rem; }
+    .dropzone p { margin: 0; font-size: 0.79rem; }
+    .dropzone small { color: var(--muted); font-size: 0.68rem; }
 
     .detection-banner {
-      margin-top: 6px; padding: 6px 9px; border-radius: 6px;
+      margin-top: 5px; padding: 5px 8px; border-radius: 6px;
       background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.45);
-      color: #6ee7b7; font-size: 0.73rem; line-height: 1.32; display: none;
+      color: #6ee7b7; font-size: 0.72rem; line-height: 1.3; display: none;
     }
-    .detection-banner strong { color: #ecfdf5; display: block; font-size: 0.77rem; }
+    .detection-banner strong { color: #ecfdf5; display: block; font-size: 0.76rem; }
 
     .preview-area {
       background: #070b14; border: 1px solid var(--border); border-radius: 9px;
@@ -164,7 +164,7 @@
       <h2>1. Documento Sem Assinatura (PDF)</h2>
       <div class="dropzone" id="dropzone" onclick="document.getElementById('pdfInput').click()">
         <p><strong>Clique ou arraste o PDF aqui</strong></p>
-        <small>Reconhecimento visual dos logotipos CEMIR, Canarana, DILAB e ProMed</small>
+        <small>Captura automática de Clínica, Natureza, Paciente e Prazo do Atestado</small>
         <input type="file" id="pdfInput" accept="application/pdf" style="display:none" onchange="handlePdfUpload(event)" />
       </div>
       <div id="fileInfo" class="hint">Nenhum PDF carregado.</div>
@@ -216,17 +216,23 @@
         </div>
 
         <label>Nome Completo (Apenas nome do arquivo local)</label>
-        <input type="text" id="patientFullName" placeholder="Ex: Maria Silva Souza" oninput="autoMaskPatient()" />
+        <input type="text" id="patientFullName" placeholder="Ex: Renata Dourado do Nascimento" oninput="autoMaskPatient()" />
 
         <div class="row">
           <div>
             <label>Descrição Curta (Arquivo)</label>
-            <input type="text" id="examType" placeholder="Ex: USG Abdome Total" />
+            <input type="text" id="examType" placeholder="Ex: Atestado_10_Dias_CID_R10" />
           </div>
           <div>
             <label>Iniciais (Vai no QR Code)</label>
-            <input type="text" id="maskedInitials" placeholder="Ex: M. S. S." />
+            <input type="text" id="maskedInitials" placeholder="Ex: R. D. N." />
           </div>
+        </div>
+
+        <!-- Campo antifraude para atestados: exibe os dias no QR Code sem revelar CID -->
+        <div id="attestationDetailRow" style="display:none;">
+          <label style="color:#38bdf8;">Prazo / Escopo do Atestado (Trava Antifraude no QR Code)</label>
+          <input type="text" id="attestationDetail" placeholder="Ex: 10 (dez) dias" />
         </div>
       </div>
 
@@ -350,7 +356,7 @@
     <div class="card log-card">
       <h2>Registro & Status da Operação</h2>
       <div class="log-box" id="logBox">
-        <div class="log-entry">Estação Médica pronta. Captura de nomes em Atestados, Declarações, Receitas e Laudos ativa.</div>
+        <div class="log-entry">Estação Médica pronta. Trava antifraude de prazo de atestado ativada.</div>
       </div>
     </div>
   </div>
@@ -482,7 +488,6 @@
     log('Chave Pública copiada!');
   }
 
-  // --- PERSISTÊNCIA SEGURA DA CHAVE PRIVADA ---
   function checkMemorizedKey() {
     const savedBundle = localStorage.getItem('memorizedKeyBundle');
     if (savedBundle) {
@@ -616,7 +621,6 @@
     document.getElementById('keyStatus').textContent = unlocked ? 'Chave: Ativa' : 'Chave: Bloqueada';
   }
 
-  // --- PASTA DE BACKUP ---
   async function selectBackupDirectory() {
     if (!window.showDirectoryPicker) {
       alert('Seu navegador não suporta gravação direta em pasta. Use Chrome, Edge ou Brave no PC.');
@@ -801,7 +805,14 @@
     return null;
   }
 
+  function toggleAttestationDetailField() {
+    const cat = document.getElementById('docCategory').value;
+    const row = document.getElementById('attestationDetailRow');
+    row.style.display = (cat === 'Atestado Médico' || cat === 'Declaração Médica') ? 'block' : 'none';
+  }
+
   function onManualCategoryChange() {
+    toggleAttestationDetailField();
     const clinicSel = document.getElementById('clinicSelect');
     updateBannerDisplay(document.getElementById('docCategory').value, clinicSel.options[clinicSel.selectedIndex].text, 'Ajuste manual');
   }
@@ -824,15 +835,18 @@
     banner.style.background = 'rgba(16, 185, 129, 0.14)';
     banner.style.borderColor = 'rgba(16, 185, 129, 0.45)';
     banner.style.color = '#6ee7b7';
-    banner.innerHTML = `<strong>Definido: ${docCat}</strong>Clínica: <b>${clinicLabel}</b> (${sourceInfo})`;
+    const attDetail = document.getElementById('attestationDetail').value.trim();
+    const fullLabel = (attDetail && (docCat === 'Atestado Médico' || docCat === 'Declaração Médica'))
+      ? `${docCat} • ${attDetail}`
+      : docCat;
+    banner.innerHTML = `<strong>Definido: ${fullLabel}</strong>Clínica: <b>${clinicLabel}</b> (${sourceInfo})`;
   }
 
-  // --- EXTRAÇÃO INTELIGENTE DE NOME EM ATESTADOS, DECLARAÇÕES, RECEITAS E LAUDOS ---
+  // --- EXTRAÇÃO UNIVERSAL DE NOME DO PACIENTE ---
   function extractPatientNameSmart(cleanText, filename) {
-    // 1. Padrão Atestado / Declaração / Relatório / Encaminhamento (com ou sem vírgulas e pronomes "a Sra.", "o Sr.", "o(a) Sr.(a)")
     const narrativePatterns = [
-      /(?:Atesto|Declaro|Certifico|Informo)[,\s]+(?:para\s+os\s+devidos\s+fins[,\s]+)?que\s+(?:o\(a\)\s+Sr\.\(a\)\s+|a\s+Sra\.?\s+|o\s+Sr\.?\s+|o\(a\)\s+paciente\s+|a\s+paciente\s+|o\s+paciente\s+)?([A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]{4,65}?)(?=\s+(?:foi\b|esteve\b|compareceu\b|necessita\b|necessitando\b|encontra-se\b|portador|CPF\b|RG\b|nascid|de\s+\d+\s+anos|,\s*(?:portador|CPF|RG|nascid|residente)))/i,
-      /(?:Encaminho|Solicito\s+avalia[çc][ãa]o\s+para)\s+(?:o\(a\)\s+Sr\.\(a\)\s+|a\s+Sra\.?\s+|o\s+Sr\.?\s+|o\(a\)\s+paciente\s+|a\s+paciente\s+|o\s+paciente\s+)?([A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]{4,65}?)(?=\s+(?:para\b|com\b|portador|CPF\b|RG\b|,\s*))/i
+      /(?:Atesto|Declaro|Certifico|Informo|Comunico)[^.]{0,45}?\bque\s+(?:o\(a\)\s+Sr\.\(a\)\s+|a\s+Sra\.?\s+|o\s+Sr\.?\s+|o\(a\)\s+paciente\s+|a\s+paciente\s+|o\s+paciente\s+|o\(a\)\s+menor\s+|a\s+menor\s+|o\s+menor\s+)?([A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]{4,65}?)(?=\s+(?:foi\b|esteve\b|compareceu\b|necessita\b|necessitando\b|encontra-se\b|está\b|esta\b|apresenta\b|realizou\b|submeteu-se\b|portador|CPF\b|RG\b|nascid|de\s+\d+\s+anos|,\s*(?:portador|CPF|RG|nascid|residente|inscrit)))/i,
+      /(?:Encaminho|Solicito\s+avalia[çc][ãa]o\s+para|Refiro)\s+(?:o\(a\)\s+Sr\.\(a\)\s+|a\s+Sra\.?\s+|o\s+Sr\.?\s+|o\(a\)\s+paciente\s+|a\s+paciente\s+|o\s+paciente\s+)?([A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]{4,65}?)(?=\s+(?:para\b|com\b|ao\b|à\b|portador|CPF\b|RG\b|,\s*))/i
     ];
 
     for (const rx of narrativePatterns) {
@@ -840,15 +854,13 @@
       if (m && m[1]) return m[1].replace(/[,\.;:]+$/, '').trim();
     }
 
-    // 2. Padrão Laudo / Receituário ("Paciente: NOME" ou "Nome: NOME")
     const labelMatch = cleanText.match(
-      /(?:Paciente|Nome\s+do\s+Paciente|Nome)\s*:\s*([A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]{4,65}?)(?=\s+(?:Idade\b|Data\s+d[eo]\b|Sexo\b|Conv[êe]nio\b|M[ée]dico\b|Solicitante\b|DN\s*:|Data\s+de\s+Nascimento|CPF\b|RG\b|Uso\b|Endere[çc]o\b))/i
+      /(?:Paciente|Nome\s+do\s+Paciente|Nome|Interessado\(a\)|Titular)\s*:\s*([A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]{4,65}?)(?=\s+(?:Idade\b|Data\s+d[eo]\b|Sexo\b|Conv[êe]nio\b|M[ée]dico\b|Solicitante\b|DN\s*:|Data\s+de\s+Nascimento|CPF\b|RG\b|Uso\b|Endere[çc]o\b|ATESTADO|RELAT[ÓO]RIO|RECEITU[ÁA]RIO))/i
     );
     if (labelMatch && labelMatch[1]) {
       return labelMatch[1].replace(/[,\.;:]+$/, '').trim();
     }
 
-    // 3. Fallback pelo nome do arquivo PDF exportado pelo Turing (ex: RENATA_DOURADO_DO_NASCIMENTO_2026-12-12...)
     if (filename) {
       const fileMatch = filename.match(/^([A-ZÀ-Úa-zà-ú_]{5,65}?)_\d{4}-\d{2}-\d{2}/);
       if (fileMatch && fileMatch[1]) {
@@ -857,6 +869,78 @@
     }
 
     return '';
+  }
+
+  // --- EXTRATOR DO PRAZO/ESCOPO DO ATESTADO (EX: "10 (dez) dias") ---
+  function extractAttestationScope(cleanText) {
+    // Ex: "10 (dez) dias" ou "10 dias"
+    const daysExtMatch = cleanText.match(/(\d+\s*(?:\([a-zà-ú\s]+\))?\s*dias?)/i);
+    if (daysExtMatch) return daysExtMatch[1].replace(/\s+/g, ' ').trim();
+
+    // Ex: "48 (quarenta e oito) horas" ou "24 horas"
+    const hoursMatch = cleanText.match(/(\d+\s*(?:\([a-zà-ú\s]+\))?\s*horas?)/i);
+    if (hoursMatch) return hoursMatch[1].replace(/\s+/g, ' ').trim();
+
+    // Ex: "de 12/12/2026 a 15/12/2026"
+    const rangeMatch = cleanText.match(/(\d{2}\/\d{2}(?:\/\d{4})?\s+(?:a|at[ée])\s+\d{2}\/\d{2}(?:\/\d{4})?)/i);
+    if (rangeMatch) return rangeMatch[1].replace(/\s+/g, ' ').trim();
+
+    // Ex: "das 08h às 11h"
+    const timeMatch = cleanText.match(/(das\s+\d{1,2}[h:]\d{0,2}\s+[àa]s\s+\d{1,2}[h:]\d{0,2})/i);
+    if (timeMatch) return timeMatch[1].replace(/\s+/g, ' ').trim();
+
+    if (/APTID[ÃA]O\s+F[ÍI]SICA|ATIVIDADES?\s+F[ÍI]SICAS?|PR[ÁA]TICA\s+DESPORTIVA|ACADEMIA/i.test(cleanText)) {
+      return "Aptidão Física";
+    }
+    if (/ACOMPANHANTE|ACOMPANHANDO/i.test(cleanText)) {
+      return "Acompanhante";
+    }
+    if (/COMPARECIMENTO|COMPARECEU/i.test(cleanText)) {
+      return "Comparecimento";
+    }
+    if (/INDETERMINAD/i.test(cleanText)) {
+      return "Tempo indeterminado";
+    }
+    return "";
+  }
+
+  function extractShortDescriptionSmart(cleanText, detectedCategory) {
+    if (detectedCategory === "Laudo de Ultrassonografia") {
+      const exMatch = cleanText.match(/ULTRASSONOGRAFIA\s+(?:DO\s+|DA\s+|DE\s+)?([A-ZÀ-Ú0-9\s\-]{3,32}?)(?=\s+(?:T[ée]cnica|Relat[óo]rio|Descri[çc][ãa]o|F[íi]gado|[ÚU]tero|Tireoide|Rins|Bexiga|Data|M[ée]dico))/i);
+      return exMatch ? `USG_${sanitizeFilenamePart(exMatch[1].trim())}` : "USG";
+    }
+
+    if (detectedCategory === "Atestado Médico" || detectedCategory === "Declaração Médica") {
+      let parts = [];
+      if (/APTID[ÃA]O\s+F[ÍI]SICA|ATIVIDADES?\s+F[ÍI]SICAS?|PR[ÁA]TICA\s+DESPORTIVA|ACADEMIA/i.test(cleanText)) {
+        parts.push("Atestado_Aptidao_Fisica");
+      } else if (/ACOMPANHANTE|ACOMPANHANDO/i.test(cleanText)) {
+        parts.push("Atestado_Acompanhante");
+      } else if (/COMPARECIMENTO|COMPARECEU/i.test(cleanText) && !/AFASTAD|REPOUSO/i.test(cleanText)) {
+        parts.push("Atestado_Comparecimento");
+      } else {
+        parts.push("Atestado");
+      }
+
+      const daysMatch = cleanText.match(/(\d+)\s*\(?[a-zà-ú]*\)?\s*dias?/i);
+      const hoursMatch = cleanText.match(/(\d+)\s*\(?[a-zà-ú]*\)?\s*horas?/i);
+      const rangeMatch = cleanText.match(/(\d{2}\/\d{2})(?:\/\d{4})?\s+(?:a|at[ée])\s+(\d{2}\/\d{2})(?:\/\d{4})?/i);
+
+      if (daysMatch) parts.push(`${daysMatch[1]}_Dias`);
+      else if (hoursMatch) parts.push(`${hoursMatch[1]}h`);
+      else if (rangeMatch) parts.push(`${rangeMatch[1].replace('/', '-')}_a_${rangeMatch[2].replace('/', '-')}`);
+
+      const cidMatch = cleanText.match(/\bCID[\s\-]*10?\s*:?\s*([A-Z]\d{2}(?:\.\d)?)/i);
+      if (cidMatch) parts.push(`CID_${cidMatch[1].toUpperCase()}`);
+
+      return parts.join('_').slice(0, 32);
+    }
+
+    if (detectedCategory === "Receituário Médico") {
+      return /CONTROLE\s+ESPECIAL/i.test(cleanText) ? "Receita_Controle_Especial" : "Receituario_Medico";
+    }
+
+    return sanitizeFilenamePart(detectedCategory).slice(0, 26);
   }
 
   function autoFillFromText(text, logoAnalysis, filename) {
@@ -894,7 +978,7 @@
       "Atestado Médico": [
         [/ATESTADO\s+M[ÉE]DICO|ATESTADO\s+DE\s+SA[ÚU]DE|ATESTADO\s+DE\s+APTID[ÃA]O/gi, 14],
         [/ATESTO[,\s]+PARA\s+OS\s+DEVIDOS\s+FINS|ATESTO\s+QUE/gi, 10],
-        [/AFASTAD[OA]|AFASTAMENTO|REPOUSO\s+E\s+TRATAMENTO|REPOUSO\s+M[ÉE]DICO|\bCID[\s\-]*10?\b|DIAS?\s+DE\s+(?:AFASTAMENTO|REPOUSO)/gi, 7]
+        [/AFASTAD[OA]|AFASTAMENTO|REPOUSO\s+E\s+TRATAMENTO|REPOUSO\s+M[ÉE]DICO|\bCID[\s\-]*10?\b|DIAS?\s+DE\s+(?:AFASTAMENTO|REPOUSO)|APTID[ÃA]O\s+F[ÍI]SICA/gi, 7]
       ],
       "Receituário Médico": [
         [/RECEITU[ÁA]RIO|PRESCRI[ÇC][ÃA]O\s+M[ÉE]DICA|RECEITA\s+DE\s+CONTROLE\s+ESPECIAL/gi, 14],
@@ -934,6 +1018,14 @@
       }
     }
     document.getElementById('docCategory').value = detectedCategory;
+    toggleAttestationDetailField();
+
+    // Extrai o prazo/escopo se for Atestado ou Declaração (ex: "10 (dez) dias")
+    if (detectedCategory === 'Atestado Médico' || detectedCategory === 'Declaração Médica') {
+      document.getElementById('attestationDetail').value = extractAttestationScope(clean);
+    } else {
+      document.getElementById('attestationDetail').value = '';
+    }
 
     const clinicSelectEl = document.getElementById('clinicSelect');
     const clinicLabel = clinicSelectEl.options[clinicSelectEl.selectedIndex].text;
@@ -947,7 +1039,7 @@
       autoMaskPatient();
     }
 
-    // 4. Extração da Data (formato DD/MM/AAAA ou "12 de dezembro de 2026")
+    // 4. Extração da Data
     const dateMatch = clean.match(/(?:Data(?:\s+do\s+exame|\s+de\s+emiss[ãa]o)?|a\s+contar\s+de)\s*:?\s*(\d{2})\/(\d{2})\/(\d{4})/i);
     if (dateMatch) {
       document.getElementById('examDate').value = `${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1]}`;
@@ -961,18 +1053,11 @@
       }
     }
 
-    // 5. Extração da Descrição Curta
-    if (detectedCategory === "Laudo de Ultrassonografia") {
-      const exMatch = clean.match(/ULTRASSONOGRAFIA\s+(?:DO\s+|DA\s+|DE\s+)?([A-ZÀ-Ú0-9\s\-]{3,32}?)(?=\s+(?:T[ée]cnica|Relat[óo]rio|Descri[çc][ãa]o|F[íi]gado|[ÚU]tero|Tireoide|Rins|Bexiga|Data|M[ée]dico))/i);
-      document.getElementById('examType').value = exMatch ? `USG ${exMatch[1].trim()}` : "USG";
-    } else if (detectedCategory === "Atestado Médico") {
-      const daysMatch = clean.match(/(\d+)\s*\(?[a-zà-ú]*\)?\s*dias?/i);
-      document.getElementById('examType').value = daysMatch ? `Atestado_${daysMatch[1]}_Dias` : "Atestado_Medico";
-    } else {
-      document.getElementById('examType').value = sanitizeFilenamePart(detectedCategory).slice(0, 24);
-    }
+    // 5. Extração Semântica da Descrição Curta
+    const shortDesc = extractShortDescriptionSmart(clean, detectedCategory);
+    document.getElementById('examType').value = shortDesc;
 
-    log(`Detectado: <b>${detectedCategory}</b> • Paciente: <b>${extractedName || 'Não identificado'}</b> • <b>${clinicLabel}</b>.`);
+    log(`Detectado: <b>${detectedCategory}</b> (${shortDesc}) • Paciente: <b>${extractedName || 'Não identificado'}</b>.`);
   }
 
   async function renderLastPageFitToScreen() {
@@ -1154,6 +1239,9 @@
     const examDate = document.getElementById('examDate').value;
     const initials = document.getElementById('maskedInitials').value.trim();
     const birthYear = document.getElementById('patientBirthYear').value.trim();
+    const attDetail = (docCategory === 'Atestado Médico' || docCategory === 'Declaração Médica')
+      ? document.getElementById('attestationDetail').value.trim().slice(0, 32)
+      : '';
 
     if (!fullName || !examDate) {
       alert('Preencha Nome Completo do Paciente e Data de Emissão para gerar o arquivo.');
@@ -1166,7 +1254,8 @@
     const shortId = `${docHashHex.slice(0, 4)}-${docHashHex.slice(4, 8)}`.toUpperCase();
 
     const maskedIdentity = birthYear ? `${initials} (${birthYear})` : initials;
-    const payloadToSign = `${maskedIdentity}|${examDate}|${pdfTotalPages}|${docCode}|${docHashHex}`;
+    // Assina: Identidade|Data|Paginas|CodigoDoc|DetalheAtestado|HashSHA256
+    const payloadToSign = `${maskedIdentity}|${examDate}|${pdfTotalPages}|${docCode}|${attDetail}|${docHashHex}`;
     const sigBuffer = await crypto.subtle.sign(
       { name: 'ECDSA', hash: { name: 'SHA-256' } },
       privateCryptoKey,
@@ -1176,7 +1265,7 @@
 
     const baseUrl = document.getElementById('validatorBaseUrl').value.trim();
     const compactIdentity = maskedIdentity.replace(/\s+/g, '');
-    const validationUrl = `${baseUrl}#${encodeURIComponent(compactIdentity)}~${examDate}~${pdfTotalPages}~${docCode}~${docHashCompact}~${sigB64Url}`;
+    const validationUrl = `${baseUrl}#${encodeURIComponent(compactIdentity)}~${examDate}~${pdfTotalPages}~${docCode}~${docHashCompact}~${sigB64Url}~${encodeURIComponent(attDetail)}`;
     const qrDataUrl = await generateQrDataUrl(validationUrl);
 
     const { PDFDocument, rgb, StandardFonts } = PDFLib;
@@ -1195,27 +1284,28 @@
     }
 
     const stampPos = document.getElementById('pageStampPos').value;
+    const docLabelStamp = attDetail ? `${docCategory} (${attDetail})` : docCategory;
     const pages = pdfDoc.getPages();
     pages.forEach((pg, idx) => {
       const { width, height } = pg.getSize();
-      const stampText = `ID: ${shortId}  •  ${docCategory}  •  Pág. ${idx + 1}/${pages.length}  •  Dr. Rodrigo F. Nascimento (CRM-BA 20389)`;
-      const textWidth = fontRegular.widthOfTextAtSize(stampText, 6.6);
+      const stampText = `ID: ${shortId}  •  ${docLabelStamp}  •  Pág. ${idx + 1}/${pages.length}  •  Dr. Rodrigo F. Nascimento (CRM-BA 20389)`;
+      const textWidth = fontRegular.widthOfTextAtSize(stampText, 6.4);
 
-      let tx = width - textWidth - 24;
+      let tx = width - textWidth - 22;
       let ty = 12;
 
       if (stampPos === 'bottom-center') {
         tx = (width - textWidth) / 2;
         ty = 12;
       } else if (stampPos === 'top-right') {
-        tx = width - textWidth - 24;
+        tx = width - textWidth - 22;
         ty = height - 16;
       }
 
       pg.drawText(stampText, {
-        x: Math.max(18, tx),
+        x: Math.max(16, tx),
         y: ty,
-        size: 6.6,
+        size: 6.4,
         font: fontRegular,
         color: rgb(0.42, 0.46, 0.52)
       });
@@ -1315,14 +1405,14 @@
         const existingFile = await csvHandle.getFile();
         let existingText = await existingFile.text();
         if (!existingText) {
-          existingText = 'Timestamp;DataEmissao;NaturezaDocumento;Clinica;PacienteCompleto;IniciaisQR;Descricao;Paginas;ID_Curto;Hash_SHA256;Assinatura_ECDSA\n';
+          existingText = 'Timestamp;DataEmissao;NaturezaDocumento;PrazoEscopo;Clinica;PacienteCompleto;IniciaisQR;Descricao;Paginas;ID_Curto;Hash_SHA256;Assinatura_ECDSA\n';
         }
-        const csvLine = `"${new Date().toISOString()}";"${examDate}";"${docCategory}";"${clinic}";"${fullName}";"${maskedIdentity}";"${examType}";"${pdfTotalPages}";"${shortId}";"${docHashHex}";"${sigB64Url}"\n`;
+        const csvLine = `"${new Date().toISOString()}";"${examDate}";"${docCategory}";"${attDetail}";"${clinic}";"${fullName}";"${maskedIdentity}";"${examType}";"${pdfTotalPages}";"${shortId}";"${docHashHex}";"${sigB64Url}"\n`;
         const csvWritable = await csvHandle.createWritable();
         await csvWritable.write(existingText + csvLine);
         await csvWritable.close();
 
-        log(`SUCESSO! Gravado [${docCategory}]: ${signedOutName} + Original + CSV.`);
+        log(`SUCESSO! Gravado [${docLabelStamp}]: ${signedOutName} + Original + CSV.`);
       } catch (err) {
         console.error(err);
         log(`<span style="color:#ef4444;">Falha na pasta (${err.message}). Fazendo download direto...</span>`);
@@ -1330,7 +1420,7 @@
       }
     } else {
       triggerBrowserDownload(signedPdfBytes, signedOutName);
-      log(`Documento [${docCategory}] assinado e baixado: ${signedOutName}`);
+      log(`Documento [${docLabelStamp}] assinado e baixado: ${signedOutName}`);
     }
   }
 
