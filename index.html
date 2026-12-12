@@ -98,6 +98,12 @@
     }
     .detection-banner strong { color: #ecfdf5; display: block; font-size: 0.76rem; }
 
+    .sig-thumb-box {
+      margin-top: 5px; padding: 6px; border-radius: 6px; background: #ffffff;
+      border: 1px solid var(--border); display: none; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .sig-thumb-box img { max-height: 36px; max-width: 190px; object-fit: contain; display: block; }
+
     .preview-area {
       background: #070b14; border: 1px solid var(--border); border-radius: 9px;
       display: flex; flex-direction: column; align-items: center; justify-content: space-between;
@@ -295,9 +301,13 @@
 
       <!-- ABA 2: CARIMBO E POSIÇÃO -->
       <div class="tab-pane" id="paneVis">
-        <label style="margin-top:0;">Assinatura + Carimbo (Fica salva neste PC)</label>
+        <label style="margin-top:0;">Assinatura + Carimbo (Salvo permanentemente neste PC)</label>
         <input type="file" id="sigImgInput" accept="image/png,image/jpeg" onchange="handleSigImage(event)" />
-        <div class="hint" id="sigSavedHint">Nenhuma imagem carregada ainda.</div>
+        <div id="sigThumbBox" class="sig-thumb-box">
+          <img id="sigThumbImg" src="" alt="Assinatura Salva" />
+          <button type="button" class="btn-danger-outline btn-sm" onclick="removeSavedSignature()">Remover</button>
+        </div>
+        <div class="hint" id="sigSavedHint">Selecione sua imagem PNG uma única vez para fixá-la neste PC.</div>
 
         <div class="row">
           <div>
@@ -355,7 +365,7 @@
     <div class="card log-card">
       <h2>Registro & Status da Operação</h2>
       <div class="log-box" id="logBox">
-        <div class="log-entry">Estação Médica pronta. Diferenciação óptica CEMIR Irecê vs. CEMIR Canarana calibrada.</div>
+        <div class="log-entry">Estação Médica pronta. Persistência dupla (IndexedDB + LocalStorage) para assinatura e chave.</div>
       </div>
     </div>
   </div>
@@ -396,7 +406,7 @@
   let pdfPageHeightPt = 841.89;
   let canvasScale = 1;
   let dirHandle = null;
-  let signatureImageDataUrl = localStorage.getItem('sigImageDataUrl') || null;
+  let signatureImageDataUrl = null;
 
   const DEFAULT_PRESETS = {
     "CEMIR": { x: 145, y: 48, scale: 110 },
@@ -421,6 +431,115 @@
     "Documento Profissional": "D"
   };
 
+  // --- BANCO DE DADOS LOCAL (INDEXEDDB) PARA ASSINATURA GRÁFICA SEM LIMITE DE TAMANHO ---
+  function openAssetsDb() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open('DrRodrigoAssinadorAssets', 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('assets')) {
+          db.createObjectStore('assets');
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function saveAssetToDb(key, value) {
+    try {
+      const db = await openAssetsDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction('assets', 'readwrite');
+        tx.objectStore('assets').put(value, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (e) {
+      console.warn('IndexedDB fallback:', e);
+    }
+  }
+
+  async function loadAssetFromDb(key) {
+    try {
+      const db = await openAssetsDb();
+      return new Promise((resolve) => {
+        const tx = db.transaction('assets', 'readonly');
+        const req = tx.objectStore('assets').get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function deleteAssetFromDb(key) {
+    try {
+      const db = await openAssetsDb();
+      const tx = db.transaction('assets', 'readwrite');
+      tx.objectStore('assets').delete(key);
+    } catch (e) {}
+  }
+
+  // Otimiza a imagem PNG/JPG mantendo fundo transparente e alta nitidez de impressão (max 900px)
+  function optimizeSignatureImage(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const maxW = 900;
+          let targetW = img.width;
+          let targetH = img.height;
+          if (targetW > maxW) {
+            targetH = Math.round((targetH * maxW) / targetW);
+            targetW = maxW;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          ctx.clearRect(0, 0, targetW, targetH);
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          // Sempre exporta como PNG otimizado para preservar transparência e nitidez do carimbo
+          resolve(canvas.toDataURL('image/png'));
+        };
+        img.onerror = reject;
+        img.src = reader.result;
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function applySignatureUiState(dataUrl) {
+    signatureImageDataUrl = dataUrl;
+    const thumbBox = document.getElementById('sigThumbBox');
+    const thumbImg = document.getElementById('sigThumbImg');
+    const hint = document.getElementById('sigSavedHint');
+
+    if (dataUrl) {
+      renderOverlaySigPreview();
+      thumbImg.src = dataUrl;
+      thumbBox.style.display = 'flex';
+      hint.innerHTML = `<span style="color:#10b981;">Assinatura + carimbo fixados nesta máquina (não some ao atualizar).</span>`;
+    } else {
+      document.getElementById('overlaySigPreview').innerHTML = '[Assinatura + Carimbo]';
+      thumbImg.src = '';
+      thumbBox.style.display = 'none';
+      hint.textContent = 'Selecione sua imagem PNG uma única vez para fixá-la neste PC.';
+    }
+  }
+
+  async function removeSavedSignature() {
+    if (!confirm('Deseja remover a assinatura gráfica salva neste computador?')) return;
+    localStorage.removeItem('sigImageDataUrl');
+    await deleteAssetFromDb('signaturePng');
+    applySignatureUiState(null);
+    log('Assinatura gráfica removida da memória local.');
+  }
+
   function switchTab(tab) {
     ['sec', 'vis', 'aud'].forEach(t => {
       document.getElementById('tabBtn' + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle('active', t === tab);
@@ -437,7 +556,7 @@
     box.prepend(div);
   }
 
-  window.addEventListener('DOMContentLoaded', () => {
+  window.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('examDate').value = new Date().toISOString().split('T')[0];
     const savedUrl = localStorage.getItem('validatorBaseUrl');
     if (savedUrl && !savedUrl.startsWith('file:')) {
@@ -448,12 +567,17 @@
     const savedBorder = localStorage.getItem('borderStyle');
     if (savedBorder) document.getElementById('borderStyle').value = savedBorder;
 
-    if (signatureImageDataUrl) {
-      renderOverlaySigPreview();
-      document.getElementById('sigSavedHint').innerHTML = `<span style="color:#10b981;">Assinatura + carimbo carregados da memória deste PC.</span>`;
+    // Carrega assinatura do IndexedDB (principal) ou do localStorage (backup)
+    let savedSig = await loadAssetFromDb('signaturePng');
+    if (!savedSig) {
+      savedSig = localStorage.getItem('sigImageDataUrl');
+      if (savedSig) await saveAssetToDb('signaturePng', savedSig);
+    }
+    if (savedSig) {
+      applySignatureUiState(savedSig);
     }
 
-    checkMemorizedKey();
+    await checkMemorizedKey();
     applyClinicPreset();
     setupDragAndDrop();
     setupStampDrag();
@@ -487,8 +611,15 @@
     log('Chave Pública copiada!');
   }
 
-  function checkMemorizedKey() {
-    const savedBundle = localStorage.getItem('memorizedKeyBundle');
+  async function checkMemorizedKey() {
+    let savedBundle = localStorage.getItem('memorizedKeyBundle');
+    if (!savedBundle) {
+      savedBundle = await loadAssetFromDb('memorizedKeyBundle');
+      if (savedBundle) {
+        try { localStorage.setItem('memorizedKeyBundle', savedBundle); } catch (e) {}
+      }
+    }
+
     if (savedBundle) {
       try {
         const parsed = JSON.parse(savedBundle);
@@ -502,12 +633,13 @@
     }
   }
 
-  function forgetSavedKey() {
+  async function forgetSavedKey() {
     if (confirm('Deseja remover a chave privada memorizada deste computador?')) {
       localStorage.removeItem('memorizedKeyBundle');
+      await deleteAssetFromDb('memorizedKeyBundle');
       privateCryptoKey = null;
       updateKeyStatus(false);
-      checkMemorizedKey();
+      await checkMemorizedKey();
       log('Chave removida da memória local deste navegador.');
     }
   }
@@ -535,13 +667,15 @@
 
     privateCryptoKey = await crypto.subtle.importKey('jwk', privJwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
     document.getElementById('publicKeyOutput').value = JSON.stringify(content.publicKeyJwk);
-    localStorage.setItem('memorizedKeyBundle', JSON.stringify(content));
+    const serialized = JSON.stringify(content);
+    try { localStorage.setItem('memorizedKeyBundle', serialized); } catch (e) {}
+    await saveAssetToDb('memorizedKeyBundle', serialized);
     updateKeyStatus(true);
-    checkMemorizedKey();
+    await checkMemorizedKey();
   }
 
   async function unlockSavedOrLoadKey() {
-    const savedBundle = localStorage.getItem('memorizedKeyBundle');
+    let savedBundle = localStorage.getItem('memorizedKeyBundle') || await loadAssetFromDb('memorizedKeyBundle');
     if (savedBundle) {
       const password = prompt('Digite sua senha mestre para desbloquear a Chave Privada salva neste PC:');
       if (!password) return;
@@ -601,11 +735,13 @@
       publicKeyJwk: pubJwk
     };
 
-    localStorage.setItem('memorizedKeyBundle', JSON.stringify(keyBundle));
+    const serialized = JSON.stringify(keyBundle);
+    try { localStorage.setItem('memorizedKeyBundle', serialized); } catch (e) {}
+    await saveAssetToDb('memorizedKeyBundle', serialized);
     document.getElementById('publicKeyOutput').value = JSON.stringify(pubJwk);
     privateCryptoKey = keyPair.privateKey;
     updateKeyStatus(true);
-    checkMemorizedKey();
+    await checkMemorizedKey();
 
     const blob = new Blob([JSON.stringify(keyBundle, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -695,11 +831,11 @@
       const topH = Math.max(20, Math.floor(h * 0.22));
       const topData = ctx.getImageData(0, 0, w, topH).data;
 
-      let tealPixels = 0;         // Verde-água ProMed Saúde (#008B74)
-      let slateBluePixels = 0;    // Azul-ardósia ProMed (#7D94A1)
-      let redFarLeftPixels = 0;   // Esfera CEMIR Irecê ou Gota DILAB (estritamente na ponta esquerda: x < 28%)
-      let redCenterPixels = 0;    // Texto "CENTRO MÉDICO" + Coração Canarana (zona central: 28% <= x <= 72%)
-      let blackThickLeft = 0;     // Letras pretas muito espessas do DILAB
+      let tealPixels = 0;
+      let slateBluePixels = 0;
+      let redFarLeftPixels = 0;
+      let redCenterPixels = 0;
+      let blackThickLeft = 0;
 
       for (let y = 0; y < topH; y++) {
         for (let x = 0; x < w; x++) {
@@ -845,7 +981,6 @@
     banner.innerHTML = `<strong>Definido: ${fullLabel}</strong>Clínica: <b>${clinicLabel}</b> (${sourceInfo})`;
   }
 
-  // --- EXTRAÇÃO UNIVERSAL DE NOME DO PACIENTE ---
   function extractPatientNameSmart(cleanText, filename) {
     const narrativePatterns = [
       /(?:Atesto|Declaro|Certifico|Informo|Comunico)[^.]{0,45}?\bque\s+(?:o\(a\)\s+Sr\.\(a\)\s+|a\s+Sra\.?\s+|o\s+Sr\.?\s+|o\(a\)\s+paciente\s+|a\s+paciente\s+|o\s+paciente\s+|o\(a\)\s+menor\s+|a\s+menor\s+|o\s+menor\s+)?([A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]{4,65}?)(?=\s+(?:foi\b|esteve\b|compareceu\b|necessita\b|necessitando\b|encontra-se\b|está\b|esta\b|apresenta\b|realizou\b|submeteu-se\b|portador|CPF\b|RG\b|nascid|de\s+\d+\s+anos|,\s*(?:portador|CPF|RG|nascid|residente|inscrit)))/i,
@@ -874,7 +1009,6 @@
     return '';
   }
 
-  // --- EXTRATOR DO PRAZO/ESCOPO DO ATESTADO (EX: "10 (dez) dias") ---
   function extractAttestationScope(cleanText) {
     const daysExtMatch = cleanText.match(/(\d+\s*(?:\([a-zà-ú\s]+\))?\s*dias?)/i);
     if (daysExtMatch) return daysExtMatch[1].replace(/\s+/g, ' ').trim();
@@ -945,14 +1079,12 @@
   function autoFillFromText(text, logoAnalysis, filename) {
     const clean = text.replace(/\s+/g, ' ').trim();
 
-    // 1. Detecta Clínica
     const clinicDetected = detectClinic(clean, logoAnalysis);
     if (clinicDetected) {
       document.getElementById('clinicSelect').value = clinicDetected.clinic;
       applyClinicPreset();
     }
 
-    // 2. Classificador de Natureza do Documento
     const scores = {
       "Laudo de Ultrassonografia": 0,
       "Laudo Médico / Exame": 0,
@@ -1030,14 +1162,12 @@
     const sourceInfo = clinicDetected ? clinicDetected.method : 'Clínica padrão';
     updateBannerDisplay(detectedCategory, clinicLabel, sourceInfo);
 
-    // 3. Extração Inteligente do Nome Completo
     const extractedName = extractPatientNameSmart(clean, filename);
     if (extractedName) {
       document.getElementById('patientFullName').value = extractedName;
       autoMaskPatient();
     }
 
-    // 4. Extração da Data
     const dateMatch = clean.match(/(?:Data(?:\s+do\s+exame|\s+de\s+emiss[ãa]o)?|a\s+contar\s+de)\s*:?\s*(\d{2})\/(\d{2})\/(\d{4})/i);
     if (dateMatch) {
       document.getElementById('examDate').value = `${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1]}`;
@@ -1051,7 +1181,6 @@
       }
     }
 
-    // 5. Extração Semântica da Descrição Curta
     const shortDesc = extractShortDescriptionSmart(clean, detectedCategory);
     document.getElementById('examType').value = shortDesc;
 
@@ -1122,18 +1251,18 @@
     log(`Posição e logotipo memorizados para: ${clinic}`);
   }
 
-  function handleSigImage(e) {
+  async function handleSigImage(e) {
     const file = e.target.files[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      signatureImageDataUrl = reader.result;
-      localStorage.setItem('sigImageDataUrl', signatureImageDataUrl);
-      renderOverlaySigPreview();
-      document.getElementById('sigSavedHint').innerHTML = `<span style="color:#10b981;">Assinatura + carimbo salvos nesta máquina!</span>`;
-      log('Assinatura + carimbo salvos permanentemente neste PC.');
-    };
-    reader.readAsDataURL(file);
+    try {
+      const optimizedDataUrl = await optimizeSignatureImage(file);
+      await saveAssetToDb('signaturePng', optimizedDataUrl);
+      try { localStorage.setItem('sigImageDataUrl', optimizedDataUrl); } catch (err) {}
+      applySignatureUiState(optimizedDataUrl);
+      log('Assinatura + carimbo salvos permanentemente neste computador!');
+    } catch (err) {
+      alert('Não foi possível processar a imagem selecionada.');
+    }
   }
 
   function syncOverlayFromInputs() {
