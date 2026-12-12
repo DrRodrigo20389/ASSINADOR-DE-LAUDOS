@@ -229,7 +229,6 @@
           </div>
         </div>
 
-        <!-- Campo antifraude para atestados: exibe os dias no QR Code sem revelar CID -->
         <div id="attestationDetailRow" style="display:none;">
           <label style="color:#38bdf8;">Prazo / Escopo do Atestado (Trava Antifraude no QR Code)</label>
           <input type="text" id="attestationDetail" placeholder="Ex: 10 (dez) dias" />
@@ -356,7 +355,7 @@
     <div class="card log-card">
       <h2>Registro & Status da Operação</h2>
       <div class="log-box" id="logBox">
-        <div class="log-entry">Estação Médica pronta. Trava antifraude de prazo de atestado ativada.</div>
+        <div class="log-entry">Estação Médica pronta. Diferenciação óptica CEMIR Irecê vs. CEMIR Canarana calibrada.</div>
       </div>
     </div>
   </div>
@@ -680,6 +679,7 @@
     syncOverlayFromInputs();
   }
 
+  // --- ANÁLISE ÓPTICA ESPECTRAL DOS 4 LOGOTIPOS PRINCIPAIS (ProMed, CEMIR Irecê, CEMIR Canarana, DILAB) ---
   async function analyzeHeaderAndFooterLogos() {
     try {
       const page1 = await loadedPdfDoc.getPage(1);
@@ -695,11 +695,11 @@
       const topH = Math.max(20, Math.floor(h * 0.22));
       const topData = ctx.getImageData(0, 0, w, topH).data;
 
-      let tealPixels = 0;
-      let slateBluePixels = 0;
-      let redLeftPixels = 0;
-      let redCenterTopPixels = 0;
-      let blackThickLeft = 0;
+      let tealPixels = 0;         // Verde-água ProMed Saúde (#008B74)
+      let slateBluePixels = 0;    // Azul-ardósia ProMed (#7D94A1)
+      let redFarLeftPixels = 0;   // Esfera CEMIR Irecê ou Gota DILAB (estritamente na ponta esquerda: x < 28%)
+      let redCenterPixels = 0;    // Texto "CENTRO MÉDICO" + Coração Canarana (zona central: 28% <= x <= 72%)
+      let blackThickLeft = 0;     // Letras pretas muito espessas do DILAB
 
       for (let y = 0; y < topH; y++) {
         for (let x = 0; x < w; x++) {
@@ -711,9 +711,12 @@
             tealPixels++;
           } else if (b > r + 14 && g > r + 6 && r > 90 && r < 185) {
             slateBluePixels++;
-          } else if (r > 165 && g < 75 && b < 75) {
-            if (x < w * 0.42) redLeftPixels++;
-            if (x >= w * 0.36 && x <= w * 0.64 && y < topH * 0.58) redCenterTopPixels++;
+          } else if (r > 155 && g < 80 && b < 80) {
+            if (x < w * 0.28) {
+              redFarLeftPixels++;
+            } else if (x >= w * 0.28 && x <= w * 0.72) {
+              redCenterPixels++;
+            }
           } else if (r < 22 && g < 22 && b < 22 && x >= w * 0.22 && x <= w * 0.85) {
             blackThickLeft++;
           }
@@ -743,15 +746,15 @@
       if (tealPixels > 35 && (tealPixels + slateBluePixels) > 70) {
         visualClinic = "Promed Saude";
         visualReason = "Logotipo ProMed Saúde (Verde/Ardósia)";
-      } else if (redCenterTopPixels > 30 && redLeftPixels < redCenterTopPixels * 1.3) {
+      } else if (redCenterPixels > 35 && redCenterPixels > redFarLeftPixels * 1.5) {
         visualClinic = "CEMIR Canarana";
         visualReason = "Logotipo Centro Médico Canarana (Centralizado)";
-      } else if (redLeftPixels > 45 && blackThickLeft > 190) {
+      } else if (redFarLeftPixels > 40 && blackThickLeft > 190) {
         visualClinic = "DILAB Barra do Mendes";
         visualReason = "Logotipo DILAB (Gota Vermelha + Tipografia Preta)";
-      } else if (redLeftPixels > 45) {
+      } else if (redFarLeftPixels > 40) {
         visualClinic = "CEMIR";
-        visualReason = "Logotipo CEMIR (Esfera Vermelha + Arco C)";
+        visualReason = "Logotipo CEMIR Irecê (Esfera Vermelha à Esquerda)";
       }
 
       return { visualClinic, visualReason, fingerprint: sig.join(',') };
@@ -873,19 +876,15 @@
 
   // --- EXTRATOR DO PRAZO/ESCOPO DO ATESTADO (EX: "10 (dez) dias") ---
   function extractAttestationScope(cleanText) {
-    // Ex: "10 (dez) dias" ou "10 dias"
     const daysExtMatch = cleanText.match(/(\d+\s*(?:\([a-zà-ú\s]+\))?\s*dias?)/i);
     if (daysExtMatch) return daysExtMatch[1].replace(/\s+/g, ' ').trim();
 
-    // Ex: "48 (quarenta e oito) horas" ou "24 horas"
     const hoursMatch = cleanText.match(/(\d+\s*(?:\([a-zà-ú\s]+\))?\s*horas?)/i);
     if (hoursMatch) return hoursMatch[1].replace(/\s+/g, ' ').trim();
 
-    // Ex: "de 12/12/2026 a 15/12/2026"
     const rangeMatch = cleanText.match(/(\d{2}\/\d{2}(?:\/\d{4})?\s+(?:a|at[ée])\s+\d{2}\/\d{2}(?:\/\d{4})?)/i);
     if (rangeMatch) return rangeMatch[1].replace(/\s+/g, ' ').trim();
 
-    // Ex: "das 08h às 11h"
     const timeMatch = cleanText.match(/(das\s+\d{1,2}[h:]\d{0,2}\s+[àa]s\s+\d{1,2}[h:]\d{0,2})/i);
     if (timeMatch) return timeMatch[1].replace(/\s+/g, ' ').trim();
 
@@ -1020,7 +1019,6 @@
     document.getElementById('docCategory').value = detectedCategory;
     toggleAttestationDetailField();
 
-    // Extrai o prazo/escopo se for Atestado ou Declaração (ex: "10 (dez) dias")
     if (detectedCategory === 'Atestado Médico' || detectedCategory === 'Declaração Médica') {
       document.getElementById('attestationDetail').value = extractAttestationScope(clean);
     } else {
@@ -1057,7 +1055,7 @@
     const shortDesc = extractShortDescriptionSmart(clean, detectedCategory);
     document.getElementById('examType').value = shortDesc;
 
-    log(`Detectado: <b>${detectedCategory}</b> (${shortDesc}) • Paciente: <b>${extractedName || 'Não identificado'}</b>.`);
+    log(`Detectado: <b>${detectedCategory}</b> (${shortDesc}) • Paciente: <b>${extractedName || 'Não identificado'}</b> • <b>${clinicLabel}</b>.`);
   }
 
   async function renderLastPageFitToScreen() {
@@ -1254,7 +1252,6 @@
     const shortId = `${docHashHex.slice(0, 4)}-${docHashHex.slice(4, 8)}`.toUpperCase();
 
     const maskedIdentity = birthYear ? `${initials} (${birthYear})` : initials;
-    // Assina: Identidade|Data|Paginas|CodigoDoc|DetalheAtestado|HashSHA256
     const payloadToSign = `${maskedIdentity}|${examDate}|${pdfTotalPages}|${docCode}|${attDetail}|${docHashHex}`;
     const sigBuffer = await crypto.subtle.sign(
       { name: 'ECDSA', hash: { name: 'SHA-256' } },
