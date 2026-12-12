@@ -37,7 +37,6 @@
     .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
     .dot.ok { background: var(--success); }
 
-    /* GRADE COCKPIT 3 COLUNAS - TUDO VISÍVEL SEM ROLAR */
     main {
       flex: 1; height: calc(100vh - 46px);
       display: grid; grid-template-columns: 330px 1fr 330px; gap: 12px; padding: 12px;
@@ -90,7 +89,6 @@
     .dropzone p { margin: 0; font-size: 0.82rem; }
     .dropzone small { color: var(--muted); font-size: 0.71rem; }
 
-    /* COLUNA CENTRAL: FOLHA A4 INTEIRA AJUSTADA À ALTURA DA TELA */
     .preview-area {
       background: #0b1120; border: 1px solid var(--border); border-radius: 9px;
       display: flex; flex-direction: column; align-items: center; justify-content: space-between;
@@ -115,14 +113,12 @@
     }
     #stampOverlay:hover { background: rgba(240, 249, 255, 0.98); }
 
-    /* ABAS DA COLUNA DIREITA */
     .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--bg); padding: 3px; border-radius: 6px; margin-bottom: 6px; }
     .tab-btn { background: transparent; color: var(--muted); padding: 5px; font-size: 0.75rem; border-radius: 4px; }
     .tab-btn.active { background: var(--panel-alt); color: var(--text); border: 1px solid var(--border); }
     .tab-pane { display: none; flex-direction: column; }
     .tab-pane.active { display: flex; }
 
-    /* CAIXA DE LOG LEGÍVEL E SEM CORTES */
     .log-card { flex: 1; min-height: 110px; display: flex; flex-direction: column; }
     .log-box {
       flex: 1; font-family: 'Consolas', monospace; font-size: 0.73rem; line-height: 1.38;
@@ -149,7 +145,7 @@
 </header>
 
 <main>
-  <!-- COLUNA 1 (ESQUERDA): FLUXO OPERACIONAL DO EXAME -->
+  <!-- COLUNA 1 (ESQUERDA) -->
   <div class="col">
     <div class="card">
       <h2>1. Laudo Sem Assinatura (PDF Turing)</h2>
@@ -208,7 +204,7 @@
     </div>
   </div>
 
-  <!-- COLUNA 2 (CENTRO): PRÉVIA COMPLETA DA FOLHA A4 -->
+  <!-- COLUNA 2 (CENTRO) -->
   <div class="preview-area" id="previewArea">
     <div class="preview-toolbar">
       <span><strong>Prévia da Última Página</strong> (Arraste o bloco branco/azul para posicionar)</span>
@@ -230,7 +226,7 @@
     </div>
   </div>
 
-  <!-- COLUNA 3 (DIREITA): SEGURANÇA, ACABAMENTO E LOG COMPLETO -->
+  <!-- COLUNA 3 (DIREITA) -->
   <div class="col">
     <div class="card">
       <div class="tabs">
@@ -238,7 +234,7 @@
         <button class="tab-btn" id="tabBtnVis" onclick="switchTab('vis')">Carimbo & Posição</button>
       </div>
 
-      <!-- ABA 1: SEGURANÇA E ARQUIVO MORTO -->
+      <!-- ABA 1 -->
       <div class="tab-pane active" id="paneSec">
         <div class="row">
           <button class="btn-secondary" onclick="unlockOrLoadKey()">Carregar Chave (.key)</button>
@@ -250,14 +246,14 @@
         </div>
 
         <label style="margin-top:8px;">URL Pública do Validador (GitHub Pages)</label>
-        <input type="text" id="validatorBaseUrl" value="https://rodrigonascimento.github.io/validador.html" onchange="saveSettings()" />
+        <input type="text" id="validatorBaseUrl" value="https://drrodrigo20389.github.io/VALIDADOR-DE-ASSINATURA/" onchange="saveSettings()" />
 
         <div style="margin-top:8px; display:flex; justify-content:flex-end;">
-          <button class="btn-secondary btn-sm" onclick="toggleKeyModal()">Gerar Novo Par de Chaves (.key)</button>
+          <button class="btn-secondary btn-sm" onclick="toggleKeyModal()">Ver Chave Pública / Gerar .key</button>
         </div>
       </div>
 
-      <!-- ABA 2: ASSINATURA VISUAL E COORDENADAS -->
+      <!-- ABA 2 -->
       <div class="tab-pane" id="paneVis">
         <label style="margin-top:0;">Imagem Assinatura + Carimbo (PNG)</label>
         <input type="file" id="sigImgInput" accept="image/png,image/jpeg" onchange="handleSigImage(event)" />
@@ -302,29 +298,31 @@
       </div>
     </div>
 
-    <!-- PAINEL DE REGISTRO COMPLETO SEM CORTES -->
     <div class="card log-card">
       <h2>Registro & Status da Operação</h2>
       <div class="log-box" id="logBox">
-        <div class="log-entry">Sistema pronto. Tudo ajustado em tela única sem rolagem.</div>
+        <div class="log-entry">Sistema pronto. Carregue sua chave (.key) ou gere uma nova.</div>
       </div>
     </div>
   </div>
 </main>
 
-<!-- MODAL GERADOR DE CHAVES -->
+<!-- MODAL GERADOR / VISUALIZADOR DE CHAVES -->
 <div id="keyModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:99; align-items:center; justify-content:center; padding:16px;">
-  <div class="card" style="max-width:500px; width:100%; background:#1e293b;">
-    <h2>Gerador de Chaves ECDSA P-256</h2>
-    <p class="hint">Salve o arquivo <b>.key</b> (criptografado com senha) no seu pen drive pessoal e copie a <b>Chave Pública</b> para colar dentro do arquivo <code>validador.html</code>.</p>
-    <label>Defina uma Senha Forte para proteger sua Chave Privada</label>
-    <input type="password" id="newKeyPassword" placeholder="Senha mestre para o arquivo .key" />
+  <div class="card" style="max-width:520px; width:100%; background:#1e293b;">
+    <h2>Chaves Criptográficas ECDSA P-256</h2>
+    <p class="hint">Se você já tem um arquivo <b>.key</b>, carregue-o primeiro para que sua <b>Chave Pública</b> apareça na caixa verde abaixo. Se ainda não tem, defina uma senha e gere um novo par.</p>
+    <label>Senha para Gerar Novo Par de Chaves (.key)</label>
+    <input type="password" id="newKeyPassword" placeholder="Senha mestre (mínimo 6 caracteres)" />
     <div style="margin-top:10px; display:flex; gap:8px;">
       <button class="btn-primary" onclick="generateAndDownloadKeyPair()">Gerar e Baixar .key</button>
       <button class="btn-secondary" onclick="document.getElementById('keyModal').style.display='none'">Fechar</button>
     </div>
-    <label style="margin-top:12px;">Sua Chave Pública (Cole no validador.html)</label>
-    <textarea id="publicKeyOutput" rows="4" style="width:100%; background:#0f172a; color:#10b981; border:1px solid #334155; border-radius:6px; padding:8px; font-family:monospace; font-size:0.76rem;" readonly placeholder="A chave pública aparecerá aqui..."></textarea>
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px; margin-bottom:4px;">
+      <label style="margin:0;">Sua Chave Pública (Cole no VALIDADOR-DE-ASSINATURA)</label>
+      <button class="btn-primary btn-sm" onclick="copyPublicKey()">Copiar Chave Pública</button>
+    </div>
+    <textarea id="publicKeyOutput" rows="4" style="width:100%; background:#0f172a; color:#10b981; border:1px solid #334155; border-radius:6px; padding:8px; font-family:monospace; font-size:0.76rem;" readonly placeholder="Carregue seu arquivo .key ou gere um novo par para exibir a Chave Pública aqui..."></textarea>
   </div>
 </div>
 
@@ -374,7 +372,9 @@
   window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('examDate').value = new Date().toISOString().split('T')[0];
     const savedUrl = localStorage.getItem('validatorBaseUrl');
-    if (savedUrl) document.getElementById('validatorBaseUrl').value = savedUrl;
+    if (savedUrl && !savedUrl.startsWith('file:')) {
+      document.getElementById('validatorBaseUrl').value = savedUrl;
+    }
     const savedStampPos = localStorage.getItem('pageStampPos');
     if (savedStampPos) document.getElementById('pageStampPos').value = savedStampPos;
     const savedBorder = localStorage.getItem('borderStyle');
@@ -406,7 +406,14 @@
     m.style.display = m.style.display === 'flex' ? 'none' : 'flex';
   }
 
-  // --- CRIPTOGRAFIA ---
+  function copyPublicKey() {
+    const ta = document.getElementById('publicKeyOutput');
+    if (!ta.value) { alert('Carregue seu arquivo .key ou gere uma chave primeiro.'); return; }
+    ta.select();
+    navigator.clipboard.writeText(ta.value);
+    log('Chave Pública copiada para a área de transferência!');
+  }
+
   async function deriveAesKey(password, salt) {
     const enc = new TextEncoder();
     const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
@@ -457,7 +464,7 @@
     a.href = URL.createObjectURL(blob);
     a.download = 'DrRodrigo_ChavePrivada_CRM20389.key';
     a.click();
-    log('Novo par de chaves gerado! Salve o arquivo .key no pen drive e copie a Chave Pública.');
+    log('Novo par de chaves gerado! Clique em "Copiar Chave Pública" e cole no código do Validador.');
   }
 
   function unlockOrLoadKey() {
@@ -483,7 +490,7 @@
       privateCryptoKey = await crypto.subtle.importKey('jwk', privJwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
       document.getElementById('publicKeyOutput').value = JSON.stringify(content.publicKeyJwk);
       updateKeyStatus(true);
-      log('Chave Privada desbloqueada e ativa na memória.');
+      log('Chave Privada ativa! Clique em "Ver Chave Pública / Gerar .key" se precisar copiá-la.');
     } catch (e) {
       alert('Senha incorreta ou arquivo .key inválido.');
       log('Falha ao desbloquear chave privada.');
@@ -495,7 +502,6 @@
     document.getElementById('keyStatus').textContent = unlocked ? 'Chave Privada: Ativa' : 'Chave Privada: Bloqueada';
   }
 
-  // --- PASTA DE BACKUP ---
   async function selectBackupDirectory() {
     if (!window.showDirectoryPicker) {
       alert('Seu navegador não suporta gravação direta em pasta. Use Chrome, Edge ou Brave no PC.');
@@ -512,7 +518,6 @@
     }
   }
 
-  // --- UPLOAD E RENDERIZAÇÃO AJUSTADA À ALTURA DA TELA ---
   function setupDragAndDrop() {
     const dz = document.getElementById('dropzone');
     dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
@@ -564,7 +569,6 @@
     const availH = Math.max(380, stage.clientHeight - 12);
     const availW = Math.max(280, stage.clientWidth - 16);
 
-    // Ajusta proporcionalmente para caber 100% da altura E largura da folha A4 sem cortar nada
     canvasScale = Math.min(availH / pdfPageHeightPt, availW / pdfPageWidthPt);
     const viewport = lastPage.getViewport({ scale: canvasScale });
 
@@ -602,7 +606,6 @@
     document.getElementById('maskedInitials').value = initials;
   }
 
-  // --- PRESETS E ARRASTAR ---
   function getPresets() {
     const stored = localStorage.getItem('clinicPresets');
     return stored ? { ...DEFAULT_PRESETS, ...JSON.parse(stored) } : DEFAULT_PRESETS;
