@@ -110,8 +110,8 @@
       padding: 8px 12px; height: 100%; min-height: 0; overflow: hidden;
     }
     .preview-toolbar {
-      width: 100%; display: flex; justify-content: space-between; align-items: center;
-      padding-bottom: 6px; border-bottom: 1px solid var(--border); font-size: 0.77rem; color: var(--muted); flex-shrink: 0;
+      width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding-bottom: 6px; border-bottom: 1px solid var(--border); font-size: 0.76rem; color: var(--muted); flex-shrink: 0;
     }
     .canvas-stage {
       flex: 1; width: 100%; display: flex; align-items: center; justify-content: center; min-height: 0; padding: 6px 0;
@@ -170,7 +170,7 @@
       <h2>1. Documento Sem Assinatura (PDF)</h2>
       <div class="dropzone" id="dropzone" onclick="document.getElementById('pdfInput').click()">
         <p><strong>Clique ou arraste o PDF aqui</strong></p>
-        <small>Captura automática de Clínica, Natureza, Paciente e Prazo do Atestado</small>
+        <small>Encaixe automático acima da linha de assinatura + detecção completa</small>
         <input type="file" id="pdfInput" accept="application/pdf" style="display:none" onchange="handlePdfUpload(event)" />
       </div>
       <div id="fileInfo" class="hint">Nenhum PDF carregado.</div>
@@ -198,6 +198,7 @@
           <div>
             <label>Clínica / Local (Auto-Detectado)</label>
             <select id="clinicSelect" onchange="onManualClinicChange()">
+              <option value="Consultorio Particular">Consultório / Particular (Sem Logo)</option>
               <option value="CEMIR">CEMIR (Irecê)</option>
               <option value="CEMIR Canarana">CEMIR Canarana (Centro Méd. Laboratorial)</option>
               <option value="DILAB Barra do Mendes">DILAB (Barra do Mendes)</option>
@@ -205,7 +206,6 @@
               <option value="CEMIR Lapao">CEMIR Lapão</option>
               <option value="CEMIR America Dourada">CEMIR América Dourada</option>
               <option value="Servicos Medicos Santa Clara SC">SERVIÇOS MÉDICOS SANTA CLARA LTDA SC</option>
-              <option value="Consultorio Particular">Consultório / Particular</option>
             </select>
           </div>
         </div>
@@ -226,8 +226,8 @@
 
         <div class="row">
           <div>
-            <label>Descrição Curta (Arquivo)</label>
-            <input type="text" id="examType" placeholder="Ex: Atestado_10_Dias_CID_R10" />
+            <label>Nome do Laudo / Descrição Curta</label>
+            <input type="text" id="examType" placeholder="Ex: USG Tornozelo Direito" />
           </div>
           <div>
             <label>Iniciais (Vai no QR Code)</label>
@@ -250,8 +250,11 @@
   <!-- COLUNA 2: PRÉVIA A4 INTEIRA -->
   <div class="preview-area" id="previewArea">
     <div class="preview-toolbar">
-      <span><strong>Prévia da Última Página</strong> (Arraste o bloco para posicionar assinatura e QR Code)</span>
-      <span id="pageCounterBadge">Páginas: —</span>
+      <span><strong>Prévia da Última Página</strong> (Encaixe automático acima da linha)</span>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <button type="button" class="btn-secondary btn-sm" onclick="snapToDetectedLine(true)" title="Reposiciona o bloco logo acima da linha de assinatura do documento">Encaixar na Linha</button>
+        <span id="pageCounterBadge">Páginas: —</span>
+      </div>
     </div>
     <div class="canvas-stage" id="canvasStage">
       <div class="canvas-wrapper" id="canvasWrapper">
@@ -331,11 +334,11 @@
         <div class="row-3">
           <div>
             <label>Posição X</label>
-            <input type="number" id="posX" value="145" onchange="syncOverlayFromInputs()" />
+            <input type="number" id="posX" value="72" onchange="syncOverlayFromInputs()" />
           </div>
           <div>
             <label>Posição Y</label>
-            <input type="number" id="posY" value="48" onchange="syncOverlayFromInputs()" />
+            <input type="number" id="posY" value="180" onchange="syncOverlayFromInputs()" />
           </div>
           <div>
             <label>Escala (%)</label>
@@ -343,9 +346,10 @@
           </div>
         </div>
 
-        <button class="btn-primary btn-sm" style="margin-top:8px; width:100%;" onclick="saveCurrentClinicPreset()">
-          Memorizar Posição + Logo para esta Clínica
-        </button>
+        <div class="row" style="margin-top:8px;">
+          <button type="button" class="btn-secondary btn-sm" onclick="snapToDetectedLine(true)">Auto-Encaixar na Linha</button>
+          <button type="button" class="btn-primary btn-sm" onclick="saveCurrentClinicPreset()">Salvar Posição Clínica</button>
+        </div>
       </div>
 
       <!-- ABA 3: AUDITORIA FORENSE EXCLUSIVA DO MÉDICO -->
@@ -365,7 +369,7 @@
     <div class="card log-card">
       <h2>Registro & Status da Operação</h2>
       <div class="log-box" id="logBox">
-        <div class="log-entry">Estação Médica pronta. Persistência dupla (IndexedDB + LocalStorage) para assinatura e chave.</div>
+        <div class="log-entry">Estação Médica pronta. Posicionamento automático acima da linha de assinatura ativado.</div>
       </div>
     </div>
   </div>
@@ -401,6 +405,7 @@
   let loadedPdfDoc = null;
   let extractedText = '';
   let currentHeaderFingerprint = null;
+  let detectedAnchorPos = null; // Guarda { xPt, yPt } da linha de assinatura do PDF
   let pdfTotalPages = 1;
   let pdfPageWidthPt = 595.28;
   let pdfPageHeightPt = 841.89;
@@ -409,14 +414,14 @@
   let signatureImageDataUrl = null;
 
   const DEFAULT_PRESETS = {
-    "CEMIR": { x: 145, y: 48, scale: 110 },
-    "CEMIR Canarana": { x: 145, y: 48, scale: 110 },
-    "DILAB Barra do Mendes": { x: 145, y: 55, scale: 110 },
-    "Promed Saude": { x: 145, y: 52, scale: 110 },
-    "CEMIR Lapao": { x: 145, y: 48, scale: 110 },
-    "CEMIR America Dourada": { x: 145, y: 48, scale: 110 },
-    "Servicos Medicos Santa Clara SC": { x: 145, y: 55, scale: 110 },
-    "Consultorio Particular": { x: 145, y: 65, scale: 110 }
+    "Consultorio Particular": { x: 72, y: 120, scale: 110 },
+    "CEMIR": { x: 72, y: 120, scale: 110 },
+    "CEMIR Canarana": { x: 72, y: 120, scale: 110 },
+    "DILAB Barra do Mendes": { x: 72, y: 120, scale: 110 },
+    "Promed Saude": { x: 72, y: 120, scale: 110 },
+    "CEMIR Lapao": { x: 72, y: 120, scale: 110 },
+    "CEMIR America Dourada": { x: 72, y: 120, scale: 110 },
+    "Servicos Medicos Santa Clara SC": { x: 72, y: 120, scale: 110 }
   };
 
   const DOC_CODE_MAP = {
@@ -431,7 +436,6 @@
     "Documento Profissional": "D"
   };
 
-  // --- BANCO DE DADOS LOCAL (INDEXEDDB) PARA ASSINATURA GRÁFICA SEM LIMITE DE TAMANHO ---
   function openAssetsDb() {
     return new Promise((resolve, reject) => {
       const req = indexedDB.open('DrRodrigoAssinadorAssets', 1);
@@ -455,9 +459,7 @@
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
       });
-    } catch (e) {
-      console.warn('IndexedDB fallback:', e);
-    }
+    } catch (e) {}
   }
 
   async function loadAssetFromDb(key) {
@@ -482,7 +484,6 @@
     } catch (e) {}
   }
 
-  // Otimiza a imagem PNG/JPG mantendo fundo transparente e alta nitidez de impressão (max 900px)
   function optimizeSignatureImage(file) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -502,7 +503,6 @@
           const ctx = canvas.getContext('2d');
           ctx.clearRect(0, 0, targetW, targetH);
           ctx.drawImage(img, 0, 0, targetW, targetH);
-          // Sempre exporta como PNG otimizado para preservar transparência e nitidez do carimbo
           resolve(canvas.toDataURL('image/png'));
         };
         img.onerror = reject;
@@ -567,7 +567,6 @@
     const savedBorder = localStorage.getItem('borderStyle');
     if (savedBorder) document.getElementById('borderStyle').value = savedBorder;
 
-    // Carrega assinatura do IndexedDB (principal) ou do localStorage (backup)
     let savedSig = await loadAssetFromDb('signaturePng');
     if (!savedSig) {
       savedSig = localStorage.getItem('sigImageDataUrl');
@@ -786,6 +785,65 @@
     if (e.target.files[0]) processPdfFile(e.target.files[0]);
   }
 
+  // --- DETECÇÃO AUTOMÁTICA DAS COORDENADAS DA LINHA DE ASSINATURA NA ÚLTIMA PÁGINA ---
+  async function findSignatureLineAnchor(lastPage) {
+    try {
+      const content = await lastPage.getTextContent();
+      let anchorItem = null;
+      let lineUnderscoreItem = null;
+
+      // Procura de baixo para cima (rodapé) o bloco "Rodrigo F. Nascimento" ou "CRM-BA 20389"
+      for (const item of content.items) {
+        const str = (item.str || '').trim();
+        if (!str) continue;
+        if (/Rodrigo\s+F\.?\s+Nascimento/i.test(str) || /CRM[\s\-]*BA\s*20389/i.test(str)) {
+          // Prefere o item mais alto entre "Rodrigo F. Nascimento" e "CRM-BA 20389"
+          if (!anchorItem || item.transform[5] > anchorItem.transform[5]) {
+            anchorItem = item;
+          }
+        }
+        if (/^_{8,}$/.test(str)) {
+          lineUnderscoreItem = item;
+        }
+      }
+
+      if (anchorItem) {
+        // transform[4] = X em pt; transform[5] = Y (baseline do texto a partir da base da folha em pt)
+        const textX = anchorItem.transform[4];
+        const textY = anchorItem.transform[5];
+        const textW = anchorItem.width || 110;
+
+        // A linha preta fica ~13pt acima do nome "Rodrigo F. Nascimento"; pousamos a base do bloco 22pt acima do nome
+        const yAboveLine = Math.round(textY + 22);
+        // Alinha a borda esquerda azul do bloco ligeiramente à esquerda da linha de assinatura (como na foto)
+        const xAligned = Math.max(42, Math.round((textX + textW / 2) - 118));
+
+        return { xPt: xAligned, yPt: yAboveLine, found: true };
+      }
+
+      if (lineUnderscoreItem) {
+        const lineX = lineUnderscoreItem.transform[4];
+        const lineY = lineUnderscoreItem.transform[5];
+        return { xPt: Math.max(42, Math.round(lineX - 15)), yPt: Math.round(lineY + 8), found: true };
+      }
+    } catch (e) {
+      console.warn('Falha ao localizar linha de assinatura:', e);
+    }
+    return null;
+  }
+
+  function snapToDetectedLine(manualClick = false) {
+    if (!detectedAnchorPos) {
+      if (manualClick) log('Linha de assinatura não encontrada neste PDF. Usando posição da clínica.');
+      return false;
+    }
+    document.getElementById('posX').value = detectedAnchorPos.xPt;
+    document.getElementById('posY').value = detectedAnchorPos.yPt;
+    syncOverlayFromInputs();
+    if (manualClick) log(`Bloco encaixado automaticamente acima da linha (X: ${detectedAnchorPos.xPt}pt, Y: ${detectedAnchorPos.yPt}pt).`);
+    return true;
+  }
+
   async function processPdfFile(file) {
     originalUploadedFilename = file.name;
     const arrayBuffer = await file.arrayBuffer();
@@ -803,23 +861,33 @@
     }
     extractedText = fullText.replace(/\s+/g, ' ').trim();
 
+    const lastPage = await loadedPdfDoc.getPage(pdfTotalPages);
+    detectedAnchorPos = await findSignatureLineAnchor(lastPage);
+
     await renderLastPageFitToScreen();
     const logoAnalysis = await analyzeHeaderAndFooterLogos();
     currentHeaderFingerprint = logoAnalysis.fingerprint;
 
     autoFillFromText(extractedText, logoAnalysis, originalUploadedFilename);
 
+    // Encaixa automaticamente logo acima da linha de assinatura do médico
+    const snapped = snapToDetectedLine(false);
+
     document.getElementById('pageCounterBadge').textContent = `Páginas: ${pdfTotalPages} (Exibindo Pág. ${pdfTotalPages})`;
     document.getElementById('fileInfo').textContent = `Arquivo: ${file.name} (${pdfTotalPages} pág.)`;
     document.getElementById('stampOverlay').style.display = 'flex';
     syncOverlayFromInputs();
+
+    if (snapped) {
+      log(`Assinatura e QR Code encaixados automaticamente acima da linha (Y: ${detectedAnchorPos.yPt}pt).`);
+    }
   }
 
-  // --- ANÁLISE ÓPTICA ESPECTRAL DOS 4 LOGOTIPOS PRINCIPAIS (ProMed, CEMIR Irecê, CEMIR Canarana, DILAB) ---
+  // --- ANÁLISE ÓPTICA ESPECTRAL DOS LOGOTIPOS ---
   async function analyzeHeaderAndFooterLogos() {
     try {
       const page1 = await loadedPdfDoc.getPage(1);
-      const vp = page1.getViewport({ scale: 0.5 });
+      const vp = page1.getViewport({ scale: 0.6 });
       const offCanvas = document.createElement('canvas');
       offCanvas.width = vp.width;
       offCanvas.height = vp.height;
@@ -828,9 +896,14 @@
 
       const w = Math.floor(vp.width);
       const h = Math.floor(vp.height);
-      const topH = Math.max(20, Math.floor(h * 0.22));
+      const topH = Math.max(24, Math.floor(h * 0.24));
       const topData = ctx.getImageData(0, 0, w, topH).data;
 
+      const botY = Math.floor(h * 0.88);
+      const botH = h - botY;
+      const botData = ctx.getImageData(0, botY, w, botH).data;
+
+      let totalNonWhiteTop = 0;
       let tealPixels = 0;
       let slateBluePixels = 0;
       let redFarLeftPixels = 0;
@@ -843,21 +916,33 @@
           const r = topData[idx], g = topData[idx + 1], b = topData[idx + 2];
           if (r > 235 && g > 235 && b > 235) continue;
 
-          if (g > 105 && b > 85 && r < 45 && (g - r) > 65) {
+          totalNonWhiteTop++;
+
+          if (g > r + 25 && b > r + 15 && g > 85) {
             tealPixels++;
-          } else if (b > r + 14 && g > r + 6 && r > 90 && r < 185) {
+          } else if (b > r + 10 && g > r + 4 && r > 80 && r < 200) {
             slateBluePixels++;
-          } else if (r > 155 && g < 80 && b < 80) {
+          } else if (r > 145 && g < 90 && b < 90 && (r - g) > 65) {
             if (x < w * 0.28) {
               redFarLeftPixels++;
             } else if (x >= w * 0.28 && x <= w * 0.72) {
               redCenterPixels++;
             }
-          } else if (r < 22 && g < 22 && b < 22 && x >= w * 0.22 && x <= w * 0.85) {
+          } else if (r < 25 && g < 25 && b < 25 && x >= w * 0.22 && x <= w * 0.85) {
             blackThickLeft++;
           }
         }
       }
+
+      for (let i = 0; i < botData.length; i += 4) {
+        const r = botData[i], g = botData[i + 1], b = botData[i + 2];
+        if (r > 235 && g > 235 && b > 235) continue;
+        if (g > r + 25 && b > r + 15 && g > 85) {
+          tealPixels += 2;
+        }
+      }
+
+      const hasLogoGraphics = totalNonWhiteTop > 180;
 
       const cols = 16, rows = 6;
       const cellW = Math.floor(w / cols), cellH = Math.floor(topH / rows);
@@ -879,23 +964,30 @@
       let visualClinic = null;
       let visualReason = '';
 
-      if (tealPixels > 35 && (tealPixels + slateBluePixels) > 70) {
-        visualClinic = "Promed Saude";
-        visualReason = "Logotipo ProMed Saúde (Verde/Ardósia)";
-      } else if (redCenterPixels > 35 && redCenterPixels > redFarLeftPixels * 1.5) {
-        visualClinic = "CEMIR Canarana";
-        visualReason = "Logotipo Centro Médico Canarana (Centralizado)";
-      } else if (redFarLeftPixels > 40 && blackThickLeft > 190) {
-        visualClinic = "DILAB Barra do Mendes";
-        visualReason = "Logotipo DILAB (Gota Vermelha + Tipografia Preta)";
-      } else if (redFarLeftPixels > 40) {
-        visualClinic = "CEMIR";
-        visualReason = "Logotipo CEMIR Irecê (Esfera Vermelha à Esquerda)";
+      if (hasLogoGraphics) {
+        if (tealPixels > 25 && (tealPixels + slateBluePixels) > 55) {
+          visualClinic = "Promed Saude";
+          visualReason = "Logotipo ProMed Saúde (Verde/Ardósia)";
+        } else if (redCenterPixels > 28 && redCenterPixels >= redFarLeftPixels) {
+          visualClinic = "CEMIR Canarana";
+          visualReason = "Logotipo Centro Médico Canarana (Centralizado)";
+        } else if (redFarLeftPixels > 30 && blackThickLeft > 220) {
+          visualClinic = "DILAB Barra do Mendes";
+          visualReason = "Logotipo DILAB (Gota Vermelha + Tipografia Preta)";
+        } else if (redFarLeftPixels > 30) {
+          visualClinic = "CEMIR";
+          visualReason = "Logotipo CEMIR Irecê (Esfera Vermelha à Esquerda)";
+        }
       }
 
-      return { visualClinic, visualReason, fingerprint: sig.join(',') };
+      return {
+        hasLogoGraphics,
+        visualClinic,
+        visualReason,
+        fingerprint: hasLogoGraphics ? sig.join(',') : null
+      };
     } catch (e) {
-      return { visualClinic: null, visualReason: '', fingerprint: null };
+      return { hasLogoGraphics: false, visualClinic: null, visualReason: '', fingerprint: null };
     }
   }
 
@@ -912,7 +1004,7 @@
       let diff = 0;
       for (let i = 0; i < arrA.length; i++) diff += Math.abs(arrA[i] - arrB[i]);
       const avgDiff = diff / arrA.length;
-      if (avgDiff < 1.15 && avgDiff < bestDiff) {
+      if (avgDiff < 1.25 && avgDiff < bestDiff) {
         bestDiff = avgDiff;
         bestClinic = clinic;
       }
@@ -929,19 +1021,21 @@
     if (/CANARANA|IGOR\s+LESSA/i.test(clean)) return { clinic: "CEMIR Canarana", method: "Timbrado CEMIR Canarana" };
     if (/LAPAO/i.test(clean)) return { clinic: "CEMIR Lapao", method: "Timbrado CEMIR Lapão" };
     if (/AMERICA\s+DOURADA/i.test(clean)) return { clinic: "CEMIR America Dourada", method: "Timbrado América Dourada" };
-
-    if (logoAnalysis && logoAnalysis.visualClinic) {
-      return { clinic: logoAnalysis.visualClinic, method: logoAnalysis.visualReason };
-    }
-
-    if (/CEMIR|ORTOLAB|CARAIBAS\s+312/i.test(clean)) return { clinic: "CEMIR", method: "Timbrado CEMIR" };
+    if (/CEMIR|ORTOLAB|CARAIBAS\s+312/i.test(clean)) return { clinic: "CEMIR", method: "Timbrado CEMIR Irecê" };
 
     if (logoAnalysis && logoAnalysis.fingerprint) {
       const customMatch = matchCustomLogoFingerprint(logoAnalysis.fingerprint);
       if (customMatch) return { clinic: customMatch, method: "Logotipo Memorizado" };
     }
 
-    return null;
+    if (logoAnalysis && logoAnalysis.visualClinic) {
+      return { clinic: logoAnalysis.visualClinic, method: logoAnalysis.visualReason };
+    }
+
+    return {
+      clinic: "Consultorio Particular",
+      method: (logoAnalysis && logoAnalysis.hasLogoGraphics) ? "Timbrado não cadastrado (Padrão Particular)" : "Sem logotipo (Consultório Particular)"
+    };
   }
 
   function toggleAttestationDetailField() {
@@ -957,7 +1051,9 @@
   }
 
   function onManualClinicChange() {
-    applyClinicPreset();
+    if (!detectedAnchorPos) {
+      applyClinicPreset();
+    }
     if (currentHeaderFingerprint) {
       const clinic = document.getElementById('clinicSelect').value;
       const savedMap = JSON.parse(localStorage.getItem('clinicLogoFingerprints') || '{}');
@@ -978,7 +1074,7 @@
     const fullLabel = (attDetail && (docCat === 'Atestado Médico' || docCat === 'Declaração Médica'))
       ? `${docCat} • ${attDetail}`
       : docCat;
-    banner.innerHTML = `<strong>Definido: ${fullLabel}</strong>Clínica: <b>${clinicLabel}</b> (${sourceInfo})`;
+    banner.innerHTML = `<strong>Definido: ${fullLabel}</strong>Local: <b>${clinicLabel}</b> (${sourceInfo})`;
   }
 
   function extractPatientNameSmart(cleanText, filename) {
@@ -993,7 +1089,7 @@
     }
 
     const labelMatch = cleanText.match(
-      /(?:Paciente|Nome\s+do\s+Paciente|Nome|Interessado\(a\)|Titular)\s*:\s*([A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]{4,65}?)(?=\s+(?:Idade\b|Data\s+d[eo]\b|Sexo\b|Conv[êe]nio\b|M[ée]dico\b|Solicitante\b|DN\s*:|Data\s+de\s+Nascimento|CPF\b|RG\b|Uso\b|Endere[çc]o\b|ATESTADO|RELAT[ÓO]RIO|RECEITU[ÁA]RIO))/i
+      /(?:Paciente|Nome\s+do\s+Paciente|Nome|Interessado\(a\)|Titular)\s*:\s*([A-ZÀ-Úa-zà-ú][A-ZÀ-Úa-zà-ú\s]{4,65}?)(?=\s+(?:Idade\b|Data\s+d[eo]\b|Sexo\b|Conv[êe]nio\b|M[ée]dico\b|Solicitante\b|DN\s*:|Data\s+de\s+Nascimento|CPF\b|RG\b|Uso\b|Endere[çc]o\b|ATESTADO|RELAT[ÓO]RIO|RECEITU[ÁA]RIO|ULTRASSONOGRAFIA))/i
     );
     if (labelMatch && labelMatch[1]) {
       return labelMatch[1].replace(/[,\.;:]+$/, '').trim();
@@ -1038,9 +1134,36 @@
   }
 
   function extractShortDescriptionSmart(cleanText, detectedCategory) {
-    if (detectedCategory === "Laudo de Ultrassonografia") {
-      const exMatch = cleanText.match(/ULTRASSONOGRAFIA\s+(?:DO\s+|DA\s+|DE\s+)?([A-ZÀ-Ú0-9\s\-]{3,32}?)(?=\s+(?:T[ée]cnica|Relat[óo]rio|Descri[çc][ãa]o|F[íi]gado|[ÚU]tero|Tireoide|Rins|Bexiga|Data|M[ée]dico))/i);
-      return exMatch ? `USG_${sanitizeFilenamePart(exMatch[1].trim())}` : "USG";
+    if (detectedCategory === "Laudo de Ultrassonografia" || detectedCategory === "Laudo Médico / Exame") {
+      const titleMatch = cleanText.match(
+        /((?:ULTRASSONOGRAFIA|ULTRASSOM|DOPPLER\s+COLORIDO|ECODOPPLER|ECOCARDIOGRAMA)\s+[A-ZÀ-Ú0-9\s\-\/\(\)]{3,65}?)(?=\s+(?:T[ée]cnica\b|Relat[óo]rio\b|Descri[çc][ãa]o\b|Exame\s+realizado|Foi\s+realizado|An[áa]lise\b|F[íi]gado\b|[ÚU]tero\b|Tireoide\b|Rins\b|Bexiga\b|Tend[ãa]o\b|Tend[õo]es\b|Articula[çc][ãa]o\b|Pele\b|Tecido\b|M[úu]sculo|Estruturas\b|Feto\b|Gestação\b|Tra[çc]ado\b|Data\b|M[ée]dico\b))/i
+      );
+
+      let rawTitle = titleMatch ? titleMatch[1].trim() : '';
+
+      if (!rawTitle) {
+        const afterDateMatch = cleanText.match(/Data(?:\s+do\s+exame)?\s*:\s*\d{2}\/\d{2}\/\d{4}\s+([A-ZÀ-Ú0-9\s\-\/\(\)]{6,65}?)(?=\s+[A-ZÀ-Ú][a-zà-ú]{3,})/);
+        if (afterDateMatch) rawTitle = afterDateMatch[1].trim();
+      }
+
+      if (rawTitle) {
+        let formatted = rawTitle
+          .replace(/^ULTRASSONOGRAFIA\s+(?:DO\s+|DA\s+|DE\s+|DOS\s+|DAS\s+)?/i, 'USG_')
+          .replace(/^ULTRASSOM\s+(?:DO\s+|DA\s+|DE\s+|DOS\s+|DAS\s+)?/i, 'USG_');
+        formatted = sanitizeFilenamePart(formatted).slice(0, 44);
+
+        const headerSlice = cleanText.slice(0, 420).toUpperCase();
+        if (/\bDIREIT[OA]\b/.test(headerSlice) && !/DIREIT/i.test(formatted)) {
+          formatted += '_DIREITO';
+        } else if (/\bESQUERD[OA]\b/.test(headerSlice) && !/ESQUERD/i.test(formatted)) {
+          formatted += '_ESQUERDO';
+        } else if (/\bBILATERAL\b/.test(headerSlice) && !/BILATERAL/i.test(formatted)) {
+          formatted += '_BILATERAL';
+        }
+        return formatted;
+      }
+
+      return detectedCategory === "Laudo de Ultrassonografia" ? "USG" : "Laudo_Exame";
     }
 
     if (detectedCategory === "Atestado Médico" || detectedCategory === "Declaração Médica") {
@@ -1066,14 +1189,14 @@
       const cidMatch = cleanText.match(/\bCID[\s\-]*10?\s*:?\s*([A-Z]\d{2}(?:\.\d)?)/i);
       if (cidMatch) parts.push(`CID_${cidMatch[1].toUpperCase()}`);
 
-      return parts.join('_').slice(0, 32);
+      return parts.join('_').slice(0, 36);
     }
 
     if (detectedCategory === "Receituário Médico") {
       return /CONTROLE\s+ESPECIAL/i.test(cleanText) ? "Receita_Controle_Especial" : "Receituario_Medico";
     }
 
-    return sanitizeFilenamePart(detectedCategory).slice(0, 26);
+    return sanitizeFilenamePart(detectedCategory).slice(0, 28);
   }
 
   function autoFillFromText(text, logoAnalysis, filename) {
@@ -1082,7 +1205,7 @@
     const clinicDetected = detectClinic(clean, logoAnalysis);
     if (clinicDetected) {
       document.getElementById('clinicSelect').value = clinicDetected.clinic;
-      applyClinicPreset();
+      if (!detectedAnchorPos) applyClinicPreset();
     }
 
     const scores = {
@@ -1098,9 +1221,9 @@
 
     const rules = {
       "Laudo de Ultrassonografia": [
-        [/ULTRASSONOGRAFIA|\bUSG\b/gi, 12],
+        [/ULTRASSONOGRAFIA|ULTRASSOM|\bUSG\b/gi, 12],
         [/IMPRESS[ÃA]O\s+DIAGN[ÓO]STICA/gi, 8],
-        [/ECOTEXTURA|HIPOECOG[ÊE]NIC|HIPERECOG[ÊE]NIC|ANECOG[ÊE]NIC|DOPPLER|TRANSDUTOR/gi, 6],
+        [/ECOTEXTURA|HIPOECOG[ÊE]NIC|HIPERECOG[ÊE]NIC|ANECOG[ÊE]NIC|DOPPLER|TRANSDUTOR|TEND[ÃA]O|ARTICULA[ÇC][ÃA]O/gi, 6],
         [/DIMENS[ÕO]ES|CONTORNOS\s+REGULARES|L[ÍI]QUIDO\s+LIVRE|PAR[ÊE]NQUIMA/gi, 4]
       ],
       "Laudo Médico / Exame": [
@@ -1159,7 +1282,7 @@
 
     const clinicSelectEl = document.getElementById('clinicSelect');
     const clinicLabel = clinicSelectEl.options[clinicSelectEl.selectedIndex].text;
-    const sourceInfo = clinicDetected ? clinicDetected.method : 'Clínica padrão';
+    const sourceInfo = clinicDetected ? clinicDetected.method : 'Consultório Particular';
     updateBannerDisplay(detectedCategory, clinicLabel, sourceInfo);
 
     const extractedName = extractPatientNameSmart(clean, filename);
@@ -1247,8 +1370,10 @@
       const savedMap = JSON.parse(localStorage.getItem('clinicLogoFingerprints') || '{}');
       savedMap[clinic] = currentHeaderFingerprint;
       localStorage.setItem('clinicLogoFingerprints', JSON.stringify(savedMap));
+      log(`Posição e logotipo memorizados para: ${clinic}`);
+    } else {
+      log(`Posição memorizada para: ${clinic}`);
     }
-    log(`Posição e logotipo memorizados para: ${clinic}`);
   }
 
   async function handleSigImage(e) {
@@ -1379,6 +1504,7 @@
     const docHashHex = arrayBufferToHex(hashBuf);
     const docHashCompact = arrayBufferToBase64Url(hashBuf);
     const shortId = `${docHashHex.slice(0, 4)}-${docHashHex.slice(4, 8)}`.toUpperCase();
+    const compactIdTag = docHashHex.slice(0, 4).toUpperCase();
 
     const maskedIdentity = birthYear ? `${initials} (${birthYear})` : initials;
     const payloadToSign = `${maskedIdentity}|${examDate}|${pdfTotalPages}|${docCode}|${attDetail}|${docHashHex}`;
@@ -1438,8 +1564,8 @@
     });
 
     const lastPage = pages[pages.length - 1];
-    const xPt = parseFloat(document.getElementById('posX').value) || 145;
-    const yPt = parseFloat(document.getElementById('posY').value) || 48;
+    const xPt = parseFloat(document.getElementById('posX').value) || 72;
+    const yPt = parseFloat(document.getElementById('posY').value) || 120;
     const scale = (parseFloat(document.getElementById('stampScale').value) || 110) / 100;
     const borderStyle = document.getElementById('borderStyle').value;
 
@@ -1506,10 +1632,10 @@
 
     const signedPdfBytes = await pdfDoc.save();
 
-    const safeName = sanitizeFilenamePart(fullName).slice(0, 42);
-    const safeClinic = sanitizeFilenamePart(clinic).slice(0, 32);
-    const safeExam = sanitizeFilenamePart(examType).slice(0, 28);
-    const baseFilename = `${examDate}_${safeName}_${safeClinic}_${safeExam}`;
+    const safeName = sanitizeFilenamePart(fullName).slice(0, 38);
+    const safeClinic = sanitizeFilenamePart(clinic).slice(0, 26);
+    const safeExam = sanitizeFilenamePart(examType).slice(0, 38);
+    const baseFilename = `${examDate}_${safeName}_${safeClinic}_${safeExam}_${compactIdTag}`;
     const originalOutName = `${baseFilename}_ORIGINAL.pdf`;
     const signedOutName = `${baseFilename}_ASSINADO.pdf`;
 
