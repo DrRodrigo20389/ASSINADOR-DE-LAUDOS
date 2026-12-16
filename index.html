@@ -37,6 +37,7 @@
     .pill { padding: 3px 9px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); display: flex; align-items: center; gap: 6px; }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
     .dot.ok { background: var(--success); }
+    .dot.warn { background: var(--warning); }
 
     main {
       flex: 1; height: calc(100vh - 48px);
@@ -159,7 +160,7 @@
   </h1>
   <div class="status-bar">
     <div class="pill"><span class="dot" id="keyDot"></span><span id="keyStatus">Chave: Bloqueada</span></div>
-    <div class="pill"><span class="dot" id="dirDot"></span><span id="dirStatus">Pasta Backup: Não vinculada</span></div>
+    <div class="pill"><span class="dot" id="dirDot"></span><span id="dirStatus">Pasta Raiz: Não vinculada</span></div>
   </div>
 </header>
 
@@ -170,7 +171,7 @@
       <h2>1. Documento Sem Assinatura (PDF)</h2>
       <div class="dropzone" id="dropzone" onclick="document.getElementById('pdfInput').click()">
         <p><strong>Clique ou arraste o PDF aqui</strong></p>
-        <small>Encaixe automático acima da linha de assinatura + detecção completa</small>
+        <small>Organiza automaticamente em pastas por Clínica + Data do Dia</small>
         <input type="file" id="pdfInput" accept="application/pdf" style="display:none" onchange="handlePdfUpload(event)" />
       </div>
       <div id="fileInfo" class="hint">Nenhum PDF carregado.</div>
@@ -196,7 +197,7 @@
             </select>
           </div>
           <div>
-            <label>Clínica / Local (Auto-Detectado)</label>
+            <label>Clínica / Local (Define Pasta de Destino)</label>
             <select id="clinicSelect" onchange="onManualClinicChange()">
               <option value="Consultorio Particular">Consultório / Particular (Sem Logo)</option>
               <option value="CEMIR">CEMIR (Irecê)</option>
@@ -213,7 +214,7 @@
         <div class="row">
           <div>
             <label>Data de Emissão</label>
-            <input type="date" id="examDate" />
+            <input type="date" id="examDate" onchange="onManualCategoryChange()" />
           </div>
           <div>
             <label>Ano Nasc. (QR Code)</label>
@@ -242,7 +243,7 @@
       </div>
 
       <button class="btn-success" onclick="signAndSavePdf()">
-        ASSINAR DOCUMENTO E SALVAR BACKUP
+        ASSINAR DOCUMENTO E SALVAR NA PASTA DA CLÍNICA
       </button>
     </div>
   </div>
@@ -276,21 +277,21 @@
   <div class="col">
     <div class="card">
       <div class="tabs">
-        <button class="tab-btn active" id="tabBtnSec" onclick="switchTab('sec')">Chaves & Backup</button>
+        <button class="tab-btn active" id="tabBtnSec" onclick="switchTab('sec')">Chaves & Pasta Fixa</button>
         <button class="tab-btn" id="tabBtnVis" onclick="switchTab('vis')">Carimbo & Posição</button>
         <button class="tab-btn" id="tabBtnAud" onclick="switchTab('aud')">Auditoria (Médico)</button>
       </div>
 
-      <!-- ABA 1: CHAVES E BACKUP -->
+      <!-- ABA 1: CHAVES E PASTA FIXA -->
       <div class="tab-pane active" id="paneSec">
         <div class="row">
           <button class="btn-primary" id="btnUnlockSavedKey" onclick="unlockSavedOrLoadKey()">Desbloquear / Carregar .key</button>
-          <button class="btn-secondary" onclick="selectBackupDirectory()">Vincular Pasta / USB</button>
+          <button class="btn-secondary" id="btnBindRootDir" onclick="selectBackupDirectory()">Vincular Pasta Raiz</button>
         </div>
         <input type="file" id="keyFileInput" accept=".key,.json" style="display:none" onchange="handleKeyFile(event)" />
         <div class="hint" id="savedKeyHint">Verificando chave memorizada nesta máquina...</div>
         <div class="hint" id="backupPathHint">
-          Salva em <b>/ORIGINAIS/</b>, <b>/ASSINADOS/</b> e <b>registro_auditoria.csv</b>.
+          Pasta raiz fixa: cria pastas automáticas por <b>Clínica + Data</b> (ex: <code>CEMIR_IRECE_16-12-2026</code>) e salva <code>registro_auditoria.csv</code> na raiz.
         </div>
 
         <label style="margin-top:6px;">URL do Validador Público (GitHub Pages)</label>
@@ -369,7 +370,7 @@
     <div class="card log-card">
       <h2>Registro & Status da Operação</h2>
       <div class="log-box" id="logBox">
-        <div class="log-entry">Estação Médica pronta. Posicionamento automático acima da linha de assinatura ativado.</div>
+        <div class="log-entry">Estação Médica pronta. Pasta raiz fixa com criação automática por Clínica + Data do Dia.</div>
       </div>
     </div>
   </div>
@@ -405,13 +406,25 @@
   let loadedPdfDoc = null;
   let extractedText = '';
   let currentHeaderFingerprint = null;
-  let detectedAnchorPos = null; // Guarda { xPt, yPt } da linha de assinatura do PDF
+  let detectedAnchorPos = null;
   let pdfTotalPages = 1;
   let pdfPageWidthPt = 595.28;
   let pdfPageHeightPt = 841.89;
   let canvasScale = 1;
   let dirHandle = null;
   let signatureImageDataUrl = null;
+
+  // Nomes limpos das pastas criadas automaticamente conforme o logotipo/clínica detectada
+  const CLINIC_FOLDER_PREFIX = {
+    "CEMIR": "CEMIR_IRECE",
+    "CEMIR Canarana": "CEMIR_CANARANA",
+    "DILAB Barra do Mendes": "DILAB",
+    "Promed Saude": "PROMED_SAUDE",
+    "CEMIR Lapao": "CEMIR_LAPAO",
+    "CEMIR America Dourada": "CEMIR_AMERICA_DOURADA",
+    "Servicos Medicos Santa Clara SC": "SANTA_CLARA_SC",
+    "Consultorio Particular": "CONSULTORIO_PARTICULAR"
+  };
 
   const DEFAULT_PRESETS = {
     "Consultorio Particular": { x: 72, y: 120, scale: 110 },
@@ -435,6 +448,19 @@
     "Declaração Médica": "P",
     "Documento Profissional": "D"
   };
+
+  function getTodayFolderSuffix() {
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    return `${dd}-${mm}-${yyyy}`;
+  }
+
+  function buildTargetClinicFolderName(clinicKey) {
+    const prefix = CLINIC_FOLDER_PREFIX[clinicKey] || sanitizeFilenamePart(clinicKey).toUpperCase();
+    return `${prefix}_${getTodayFolderSuffix()}`;
+  }
 
   function openAssetsDb() {
     return new Promise((resolve, reject) => {
@@ -574,6 +600,23 @@
     }
     if (savedSig) {
       applySignatureUiState(savedSig);
+    }
+
+    // Restaura a Pasta Raiz Fixa memorizada neste computador
+    const savedDirHandle = await loadAssetFromDb('fixedRootDirHandle');
+    if (savedDirHandle) {
+      dirHandle = savedDirHandle;
+      const perm = await dirHandle.queryPermission({ mode: 'readwrite' });
+      document.getElementById('btnBindRootDir').textContent = 'Trocar Pasta Raiz';
+      if (perm === 'granted') {
+        document.getElementById('dirDot').className = 'dot ok';
+        document.getElementById('dirStatus').textContent = `Pasta Fixa: ${dirHandle.name}`;
+        document.getElementById('backupPathHint').innerHTML = `Pasta raiz ativa: <b>${dirHandle.name}</b> • Cria subpastas por Clínica + Data e grava <code>registro_auditoria.csv</code> na raiz.`;
+      } else {
+        document.getElementById('dirDot').className = 'dot warn';
+        document.getElementById('dirStatus').textContent = `Pasta Fixa: ${dirHandle.name} (Confirmar)`;
+        document.getElementById('backupPathHint').innerHTML = `Pasta memorizada: <b>${dirHandle.name}</b>. Será autorizada automaticamente ao salvar o 1º documento.`;
+      }
     }
 
     await checkMemorizedKey();
@@ -755,6 +798,7 @@
     document.getElementById('keyStatus').textContent = unlocked ? 'Chave: Ativa' : 'Chave: Bloqueada';
   }
 
+  // --- VINCULAR PASTA RAIZ FIXA (PERSISTE ENTRE SESSÕES ATÉ SER TROCADA) ---
   async function selectBackupDirectory() {
     if (!window.showDirectoryPicker) {
       alert('Seu navegador não suporta gravação direta em pasta. Use Chrome, Edge ou Brave no PC.');
@@ -762,10 +806,12 @@
     }
     try {
       dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+      await saveAssetToDb('fixedRootDirHandle', dirHandle);
+      document.getElementById('btnBindRootDir').textContent = 'Trocar Pasta Raiz';
       document.getElementById('dirDot').className = 'dot ok';
-      document.getElementById('dirStatus').textContent = `Pasta: ${dirHandle.name}`;
-      document.getElementById('backupPathHint').innerHTML = `Gravação ativa em <b>${dirHandle.name}/ORIGINAIS</b>, <b>/ASSINADOS</b> e CSV.`;
-      log(`Pasta vinculada: ${dirHandle.name}`);
+      document.getElementById('dirStatus').textContent = `Pasta Fixa: ${dirHandle.name}`;
+      document.getElementById('backupPathHint').innerHTML = `Pasta raiz fixada: <b>${dirHandle.name}</b> • Cria subpastas por Clínica + Data e grava <code>registro_auditoria.csv</code> na raiz.`;
+      log(`Pasta raiz fixada neste PC: ${dirHandle.name}`);
     } catch (e) {
       log('Seleção de pasta cancelada.');
     }
@@ -785,19 +831,16 @@
     if (e.target.files[0]) processPdfFile(e.target.files[0]);
   }
 
-  // --- DETECÇÃO AUTOMÁTICA DAS COORDENADAS DA LINHA DE ASSINATURA NA ÚLTIMA PÁGINA ---
   async function findSignatureLineAnchor(lastPage) {
     try {
       const content = await lastPage.getTextContent();
       let anchorItem = null;
       let lineUnderscoreItem = null;
 
-      // Procura de baixo para cima (rodapé) o bloco "Rodrigo F. Nascimento" ou "CRM-BA 20389"
       for (const item of content.items) {
         const str = (item.str || '').trim();
         if (!str) continue;
         if (/Rodrigo\s+F\.?\s+Nascimento/i.test(str) || /CRM[\s\-]*BA\s*20389/i.test(str)) {
-          // Prefere o item mais alto entre "Rodrigo F. Nascimento" e "CRM-BA 20389"
           if (!anchorItem || item.transform[5] > anchorItem.transform[5]) {
             anchorItem = item;
           }
@@ -808,16 +851,11 @@
       }
 
       if (anchorItem) {
-        // transform[4] = X em pt; transform[5] = Y (baseline do texto a partir da base da folha em pt)
         const textX = anchorItem.transform[4];
         const textY = anchorItem.transform[5];
         const textW = anchorItem.width || 110;
-
-        // A linha preta fica ~13pt acima do nome "Rodrigo F. Nascimento"; pousamos a base do bloco 22pt acima do nome
         const yAboveLine = Math.round(textY + 22);
-        // Alinha a borda esquerda azul do bloco ligeiramente à esquerda da linha de assinatura (como na foto)
         const xAligned = Math.max(42, Math.round((textX + textW / 2) - 118));
-
         return { xPt: xAligned, yPt: yAboveLine, found: true };
       }
 
@@ -826,9 +864,7 @@
         const lineY = lineUnderscoreItem.transform[5];
         return { xPt: Math.max(42, Math.round(lineX - 15)), yPt: Math.round(lineY + 8), found: true };
       }
-    } catch (e) {
-      console.warn('Falha ao localizar linha de assinatura:', e);
-    }
+    } catch (e) {}
     return null;
   }
 
@@ -840,7 +876,7 @@
     document.getElementById('posX').value = detectedAnchorPos.xPt;
     document.getElementById('posY').value = detectedAnchorPos.yPt;
     syncOverlayFromInputs();
-    if (manualClick) log(`Bloco encaixado automaticamente acima da linha (X: ${detectedAnchorPos.xPt}pt, Y: ${detectedAnchorPos.yPt}pt).`);
+    if (manualClick) log(`Bloco encaixado acima da linha (X: ${detectedAnchorPos.xPt}pt, Y: ${detectedAnchorPos.yPt}pt).`);
     return true;
   }
 
@@ -870,7 +906,6 @@
 
     autoFillFromText(extractedText, logoAnalysis, originalUploadedFilename);
 
-    // Encaixa automaticamente logo acima da linha de assinatura do médico
     const snapped = snapToDetectedLine(false);
 
     document.getElementById('pageCounterBadge').textContent = `Páginas: ${pdfTotalPages} (Exibindo Pág. ${pdfTotalPages})`;
@@ -879,11 +914,10 @@
     syncOverlayFromInputs();
 
     if (snapped) {
-      log(`Assinatura e QR Code encaixados automaticamente acima da linha (Y: ${detectedAnchorPos.yPt}pt).`);
+      log(`Assinatura e QR Code encaixados acima da linha (Y: ${detectedAnchorPos.yPt}pt).`);
     }
   }
 
-  // --- ANÁLISE ÓPTICA ESPECTRAL DOS LOGOTIPOS ---
   async function analyzeHeaderAndFooterLogos() {
     try {
       const page1 = await loadedPdfDoc.getPage(1);
@@ -1046,8 +1080,8 @@
 
   function onManualCategoryChange() {
     toggleAttestationDetailField();
-    const clinicSel = document.getElementById('clinicSelect');
-    updateBannerDisplay(document.getElementById('docCategory').value, clinicSel.options[clinicSel.selectedIndex].text, 'Ajuste manual');
+    const clinicKey = document.getElementById('clinicSelect').value;
+    updateBannerDisplay(document.getElementById('docCategory').value, clinicKey, 'Ajuste manual');
   }
 
   function onManualClinicChange() {
@@ -1064,7 +1098,7 @@
     onManualCategoryChange();
   }
 
-  function updateBannerDisplay(docCat, clinicLabel, sourceInfo) {
+  function updateBannerDisplay(docCat, clinicKey, sourceInfo) {
     const banner = document.getElementById('detectionBanner');
     banner.style.display = 'block';
     banner.style.background = 'rgba(16, 185, 129, 0.14)';
@@ -1074,7 +1108,8 @@
     const fullLabel = (attDetail && (docCat === 'Atestado Médico' || docCat === 'Declaração Médica'))
       ? `${docCat} • ${attDetail}`
       : docCat;
-    banner.innerHTML = `<strong>Definido: ${fullLabel}</strong>Local: <b>${clinicLabel}</b> (${sourceInfo})`;
+    const targetFolder = buildTargetClinicFolderName(clinicKey);
+    banner.innerHTML = `<strong>Definido: ${fullLabel}</strong>Pasta destino: <b>/${targetFolder}/</b> (${sourceInfo})`;
   }
 
   function extractPatientNameSmart(cleanText, filename) {
@@ -1280,10 +1315,9 @@
       document.getElementById('attestationDetail').value = '';
     }
 
-    const clinicSelectEl = document.getElementById('clinicSelect');
-    const clinicLabel = clinicSelectEl.options[clinicSelectEl.selectedIndex].text;
+    const activeClinicKey = document.getElementById('clinicSelect').value;
     const sourceInfo = clinicDetected ? clinicDetected.method : 'Consultório Particular';
-    updateBannerDisplay(detectedCategory, clinicLabel, sourceInfo);
+    updateBannerDisplay(detectedCategory, activeClinicKey, sourceInfo);
 
     const extractedName = extractPatientNameSmart(clean, filename);
     if (extractedName) {
@@ -1307,7 +1341,8 @@
     const shortDesc = extractShortDescriptionSmart(clean, detectedCategory);
     document.getElementById('examType').value = shortDesc;
 
-    log(`Detectado: <b>${detectedCategory}</b> (${shortDesc}) • Paciente: <b>${extractedName || 'Não identificado'}</b> • <b>${clinicLabel}</b>.`);
+    const targetFolder = buildTargetClinicFolderName(activeClinicKey);
+    log(`Detectado: <b>${detectedCategory}</b> (${shortDesc}) • Destino: <b>/${targetFolder}/</b>.`);
   }
 
   async function renderLastPageFitToScreen() {
@@ -1480,7 +1515,7 @@
   }
 
   async function signAndSavePdf() {
-    if (!privateCryptoKey) { alert('Desbloqueie sua Chave Privada na aba "Chaves & Backup" primeiro.'); return; }
+    if (!privateCryptoKey) { alert('Desbloqueie sua Chave Privada na aba "Chaves & Pasta Fixa" primeiro.'); return; }
     if (!originalPdfBytes) { alert('Carregue um PDF sem assinatura primeiro.'); return; }
 
     const docCategory = document.getElementById('docCategory').value;
@@ -1632,12 +1667,11 @@
 
     const signedPdfBytes = await pdfDoc.save();
 
-    const safeName = sanitizeFilenamePart(fullName).slice(0, 38);
-    const safeClinic = sanitizeFilenamePart(clinic).slice(0, 26);
+    // Nome limpo do arquivo assinado + Pasta dinâmica por Clínica + Data do Dia
+    const safeName = sanitizeFilenamePart(fullName).slice(0, 40);
     const safeExam = sanitizeFilenamePart(examType).slice(0, 38);
-    const baseFilename = `${examDate}_${safeName}_${safeClinic}_${safeExam}_${compactIdTag}`;
-    const originalOutName = `${baseFilename}_ORIGINAL.pdf`;
-    const signedOutName = `${baseFilename}_ASSINADO.pdf`;
+    const signedOutName = `${examDate}_${safeName}_${safeExam}_${compactIdTag}_ASSINADO.pdf`;
+    const clinicFolderName = buildTargetClinicFolderName(clinic);
 
     if (dirHandle) {
       try {
@@ -1645,26 +1679,27 @@
         if (perm !== 'granted') {
           const req = await dirHandle.requestPermission({ mode: 'readwrite' });
           if (req !== 'granted') throw new Error('Permissão negada pelo navegador.');
+          document.getElementById('dirDot').className = 'dot ok';
+          document.getElementById('dirStatus').textContent = `Pasta Fixa: ${dirHandle.name}`;
         }
 
-        const origDir = await dirHandle.getDirectoryHandle('ORIGINAIS', { create: true });
-        await writeFileSafely(origDir, originalOutName, originalPdfBytes);
+        // Cria automaticamente a pasta da Clínica + Data do Dia (ex: CEMIR_IRECE_16-12-2026)
+        const clinicDayDir = await dirHandle.getDirectoryHandle(clinicFolderName, { create: true });
+        await writeFileSafely(clinicDayDir, signedOutName, signedPdfBytes);
 
-        const signDir = await dirHandle.getDirectoryHandle('ASSINADOS', { create: true });
-        await writeFileSafely(signDir, signedOutName, signedPdfBytes);
-
+        // Grava o log Excel (CSV) na raiz da pasta fixa vinculada
         const csvHandle = await dirHandle.getFileHandle('registro_auditoria.csv', { create: true });
         const existingFile = await csvHandle.getFile();
         let existingText = await existingFile.text();
         if (!existingText) {
-          existingText = 'Timestamp;DataEmissao;NaturezaDocumento;PrazoEscopo;Clinica;PacienteCompleto;IniciaisQR;Descricao;Paginas;ID_Curto;Hash_SHA256;Assinatura_ECDSA\n';
+          existingText = '\uFEFFTimestamp;DataEmissao;PastaDestino;NaturezaDocumento;PrazoEscopo;Clinica;PacienteCompleto;IniciaisQR;Descricao;Paginas;ID_Curto;Hash_SHA256;Assinatura_ECDSA\n';
         }
-        const csvLine = `"${new Date().toISOString()}";"${examDate}";"${docCategory}";"${attDetail}";"${clinic}";"${fullName}";"${maskedIdentity}";"${examType}";"${pdfTotalPages}";"${shortId}";"${docHashHex}";"${sigB64Url}"\n`;
+        const csvLine = `"${new Date().toISOString()}";"${examDate}";"${clinicFolderName}";"${docCategory}";"${attDetail}";"${clinic}";"${fullName}";"${maskedIdentity}";"${examType}";"${pdfTotalPages}";"${shortId}";"${docHashHex}";"${sigB64Url}"\n`;
         const csvWritable = await csvHandle.createWritable();
         await csvWritable.write(existingText + csvLine);
         await csvWritable.close();
 
-        log(`SUCESSO! Gravado [${docLabelStamp}]: ${signedOutName} + Original + CSV.`);
+        log(`SUCESSO! Salvo direto em <b>${dirHandle.name}/${clinicFolderName}/${signedOutName}</b> + Excel CSV.`);
       } catch (err) {
         console.error(err);
         log(`<span style="color:#ef4444;">Falha na pasta (${err.message}). Fazendo download direto...</span>`);
@@ -1672,7 +1707,7 @@
       }
     } else {
       triggerBrowserDownload(signedPdfBytes, signedOutName);
-      log(`Documento [${docLabelStamp}] assinado e baixado: ${signedOutName}`);
+      log(`Documento [${docLabelStamp}] assinado e baixado: ${signedOutName} (Vincule a Pasta Raiz Fixa para organização automática).`);
     }
   }
 
